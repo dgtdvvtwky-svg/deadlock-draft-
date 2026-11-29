@@ -113,11 +113,13 @@ async function parseRank(v) {
   return { tier, sub, name: (a && typeof a.name === 'string' ? clean(a.name, 30) : RANK_NAMES[tier]) + ' ' + sub, img };
 }
 
+// Ранг одного аккаунта показывается с другого: { кому: откуда }
+const RANK_FROM = { 101236355: 1353763054 }; // LaDushh ← catcat96
 async function playerInfo(acc) {
   const out = { accountId: acc, name: '', avatar: '', rank: null, heroes: {}, matches: 0, wins: 0, statlocker: STATLOCKER.replace('{id}', String(acc)), ok: false };
   const [steam, rank, hs] = await Promise.allSettled([
     dapi('/v1/players/steam?account_ids=' + acc, 3600e3),
-    dapi('/v1/players/' + acc + '/rank', 900e3),
+    dapi('/v1/players/' + (RANK_FROM[acc] || acc) + '/rank', 900e3),
     dapi('/v1/players/hero-stats?account_ids=' + acc, 900e3),
   ]);
   if (steam.status === 'fulfilled') {
@@ -259,7 +261,17 @@ function pseq(d) {
 }
 const teamUids = (d, t) => [d.cap[t] && d.cap[t].uid, ...(d.pd ? d.pd.picks : []).filter(p => p.t === t).map(p => p.uid)].filter(Boolean);
 const teamOf = (d, uid) => ['A', 'B'].find(t => teamUids(d, t).includes(uid)) || null;
-const availPlayers = d => Object.values(d.pool || {}).filter(p => p.ready && !teamOf(d, p.uid));
+// Предварительная запись: основа (первые mainSize записавшихся вместе с капитанами) и резерв
+function reserveSet(d) {
+  const out = new Set();
+  if (!d.pd || !d.pd.on || !d.mainSize) return out;
+  const fixed = new Set(['A', 'B'].map(t => d.cap[t] && d.cap[t].uid).filter(Boolean));
+  for (const pk of d.pd.picks) fixed.add(pk.uid);
+  const rest = Object.values(d.pool || {}).filter(p => !fixed.has(p.uid)).sort((a, b) => (a.at || 0) - (b.at || 0));
+  rest.slice(Math.max(0, d.mainSize - fixed.size)).forEach(p => out.add(p.uid));
+  return out;
+}
+const availPlayers = d => { const rs = reserveSet(d); return Object.values(d.pool || {}).filter(p => p.ready && !teamOf(d, p.uid) && !rs.has(p.uid)); };
 function pdMaybeEnd(d) {
   if (d.status === 'pdraft' && (d.pd.picks.length >= pseq(d).length || !availPlayers(d).length)) { d.status = 'wait'; d.turnAt = 0; }
 }
@@ -279,6 +291,7 @@ function makeRoom(o) {
     seq: o.seq, timer: o.timer, names: o.names, cap: o.cap || { A: null, B: null }, status: o.pd ? 'gather' : 'wait', flip: !!o.flip,
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
     pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'alt' ? 'alt' : 'snake', size: 6, picks: [] },
+    startAt: o.startAt || 0, mainSize: o.pd && o.startAt ? 12 : 0,
   };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
   rooms.set(code, { d, clients: new Set(), tm: null });
@@ -297,7 +310,8 @@ function viewers(R) {
 }
 function pub(R) {
   const online = new Set([...R.clients].map(c => c.u.uid));
-  const pool = Object.values(R.d.pool || {}).map(p => ({ ...p, online: online.has(p.uid) }));
+  const rs = reserveSet(R.d);
+  const pool = Object.values(R.d.pool || {}).map(p => ({ ...p, online: online.has(p.uid), reserve: rs.has(p.uid) }));
   return { ...R.d, pool, viewers: viewers(R), serverNow: Date.now() };
 }
 function broadcast(R, event = 'state') {
@@ -357,7 +371,7 @@ function act(R, u, b) {
       if (!u.nick) return 'Сначала укажите ник';
       if (d.cap[t] && d.cap[t].uid !== u.uid) return 'Место уже занято';
       const o = t === 'A' ? 'B' : 'A';
-      if (pdOn(d) && d.pd.picks.some(p => p.uid === u.uid)) return 'Вас уже выбрали в команду';
+      if (pdOn(d) && d.pd.picks.some(p => p.uid === u.uid && p.t !== t)) return 'Вас выбрали в другую команду';
       if (isCap(o)) { if (d.status === 'pdraft') return 'Во время выбора игроков нельзя сменить команду'; d.cap[o] = null; }
       d.cap[t] = card(u);
       if (pdOn(d)) d.pool[u.uid] = { ...card(u), ready: true, at: (d.pool[u.uid] && d.pool[u.uid].at) || Date.now() };
@@ -475,6 +489,7 @@ function act(R, u, b) {
       if (!p) return 'Игрок ушёл из лобби';
       if (!p.ready) return 'Игрок ещё не готов';
       if (teamOf(d, p.uid)) return 'Игрок уже в команде';
+      if (reserveSet(d).has(p.uid)) return 'Игрок в резерве';
       d.pd.picks.push({ t: t2, uid: p.uid }); d.turnAt = Date.now(); pdMaybeEnd(d); return null;
     }
     case 'pend':
@@ -507,8 +522,35 @@ function loadRooms() {
   } catch (e) { /* файла ещё нет */ }
 }
 setInterval(() => {
-  for (const R of rooms.values()) if (!R.clients.size && Date.now() - R.d.updatedAt > 12 * 3600e3) { clearTimeout(R.tm); rooms.delete(R.d.code); }
+  for (const R of rooms.values()) if (!R.clients.size && Date.now() - R.d.updatedAt > 12 * 3600e3 && !(R.d.startAt > Date.now())) { clearTimeout(R.tm); rooms.delete(R.d.code); }
   saveSoon();
+}, 10 * 60e3).unref();
+// Неготовые игроки, которые ушли со страницы больше минуты назад, удаляются из лобби
+const IDLE_KICK_MS = Number(process.env.IDLE_KICK_MS) || 60e3;
+function seenNow(R, uid) { (R.seen || (R.seen = new Map())).set(uid, Date.now()); }
+function sweepIdle() {
+  const now = Date.now();
+  for (const R of rooms.values()) {
+    const d = R.d;
+    if (d.status !== 'gather' && d.status !== 'pdraft') continue;
+    if (d.startAt && now < d.startAt + 10 * 60e3) continue;
+    const online = new Set([...R.clients].map(c => c.u.uid));
+    let changed = false;
+    for (const [uid, p] of Object.entries(d.pool || {})) {
+      if (p.ready || online.has(uid) || teamOf(d, uid)) continue;
+      if ((d.cap.A && d.cap.A.uid === uid) || (d.cap.B && d.cap.B.uid === uid)) continue;
+      if (!R.seen || !R.seen.has(uid)) { seenNow(R, uid); continue; }
+      if (now - R.seen.get(uid) > IDLE_KICK_MS) { delete d.pool[uid]; R.seen.delete(uid); changed = true; }
+    }
+    if (changed) { d.updatedAt = now; broadcast(R); saveSoon(); }
+  }
+}
+setInterval(sweepIdle, 15e3).unref();
+// Бесплатный Render засыпает через 15 минут без запросов и теряет комнаты: пока есть запись на игру, пингуем себя
+setInterval(() => {
+  const self = process.env.RENDER_EXTERNAL_URL;
+  if (!self || ![...rooms.values()].some(R => R.d.startAt && Date.now() < R.d.startAt + 3 * 3600e3)) return;
+  fetch(self.replace(/\/$/, '') + '/healthz').catch(() => {});
 }, 10 * 60e3).unref();
 setInterval(() => { for (const [k, t] of nonces) if (Date.now() - t > 3600e3) nonces.delete(k); }, 10 * 60e3).unref();
 
@@ -597,7 +639,7 @@ async function handle(req, res) {
 
   if (p === '/api/rooms' && M === 'GET') {
     const list = [...rooms.values()].sort((a, b) => b.d.createdAt - a.d.createdAt).slice(0, 20)
-      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, hostNick: R.d.hostNick, viewers: viewers(R).length }));
+      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: R.d.hostNick, viewers: viewers(R).length }));
     return send(res, 200, { rooms: list });
   }
   if (p === '/api/rooms' && M === 'POST') {
@@ -609,7 +651,9 @@ async function handle(req, res) {
     if (seq.filter(x => x === 'pA').length > 10 || seq.filter(x => x === 'pB').length > 10) return send(res, 400, { error: 'Не больше 10 пиков на команду' });
     const timer = TIMERS.includes(Number(b.timer)) ? Number(b.timer) : 30;
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
-    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order });
+    const sa = Number(b.startAt) || 0;
+    if (sa && (sa < Date.now() - 60e3 || sa > Date.now() + 7 * 24 * 3600e3)) return send(res, 400, { error: 'Время начала: от текущего момента до 7 дней вперёд' });
+    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, startAt: sa > Date.now() ? sa : 0 });
     saveSoon();
     return send(res, 200, { code: R.d.code });
   }
@@ -623,10 +667,11 @@ async function handle(req, res) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-store', Connection: 'keep-alive', 'X-Accel-Buffering': 'no' });
       const client = { res, u };
       R.clients.add(client);
+      seenNow(R, u.uid);
       res.write('retry: 2000\n\n');
       broadcast(R);
       const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* закрыт */ } }, 25000);
-      req.on('close', () => { clearInterval(hb); R.clients.delete(client); if (rooms.has(R.d.code)) broadcast(R); });
+      req.on('close', () => { clearInterval(hb); R.clients.delete(client); seenNow(R, u.uid); if (rooms.has(R.d.code)) broadcast(R); });
       return;
     }
     if (m[2] === '/act' && M === 'POST') {
