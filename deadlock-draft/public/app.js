@@ -127,6 +127,8 @@ function homeView() {
     <label class="chk"><input type="checkbox" id="pdon" checked> Сначала капитаны выбирают игроков из лобби</label>
     <label>Порядок выбора игроков<select id="pord"><option value="snake">Змейка: 1-2-2-2-2-1</option><option value="alt">По очереди: 1-1-1-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
+    <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
+    <span class="mu sm">С временем начала первые 12 записавшихся (вместе с капитанами) идут в основу, остальные в резерв.</span>
     <div class="btns"><button class="pri" data-a="create">Создать комнату</button></div>
    </section>
    <section class="card"><h2>Войти по коду</h2>
@@ -142,7 +144,7 @@ async function loadList() {
   const el = $('rlist'); if (!el || view !== 'home') return;
   if (j.error) { el.innerHTML = `<span class="mu sm">${esc(j.error)}</span>`; return; }
   const rs = Array.isArray(j.rooms) ? j.rooms : [];
-  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
+  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
     : '<span class="mu sm">Пока нет комнат: создайте первую.</span>';
 }
 
@@ -159,6 +161,8 @@ const lob = () => (room && room.lobby) || { slots: {}, ready: {} };
 function canAct() { if (!room || room.status !== 'draft') return false; const c = curStep(); if (!c) return false; const cp = capOf(c[1]); return cp ? cp.uid === me.uid : isHost(); }
 const pdOn = () => !!(room && room.pd && room.pd.on);
 const poolL = () => (room && Array.isArray(room.pool) ? room.pool : []);
+const preReg = () => !!(room && room.startAt && room.startAt > Date.now() + offset);
+const whenTxt = t => { const x = new Date(t); const m = Math.round((t - Date.now() - offset) / 60000); return x.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + (m > 0 ? ` (через ${m >= 60 ? Math.floor(m / 60) + ' ч ' : ''}${m % 60} мин)` : ''); };
 const ppicks = () => (room && room.pd && Array.isArray(room.pd.picks) ? room.pd.picks : []);
 function pseq() {
   if (!room || !room.pd) return [];
@@ -360,15 +364,18 @@ function poolHTML() {
   const list = pl.slice().sort((a, b) => grp(a) - grp(b) || tier(b) - tier(a) || (a.at || 0) - (b.at || 0));
   const rd = pl.filter(p => p.ready).length;
   const myTeam = teamOf(me.uid);
+  const pre = preReg(), resv = pl.filter(p => p.reserve);
+  let rn = 0; const resNo = new Map(pl.filter(p => p.reserve).sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => [p.uid, ++rn]));
   const ctl = !mine
-    ? '<button class="pri" data-a="pjoin">Записаться и отметить «Готов»</button>'
+    ? `<button class="pri" data-a="pjoin">${pre ? 'Записаться на игру' : 'Записаться и отметить «Готов»'}</button>`
+    : pre && !myTeam ? `<span class="mu">${mine.reserve ? 'Вы в резерве' : 'Вы записаны в основу'}</span><button class="ghost small" data-a="pleave">Отписаться</button>`
     : myTeam ? `<span class="mu">Вы в команде ${esc(tname(myTeam))}</span>`
     : `${mine.ready ? '<button class="rdy on" data-a="pready" data-v="0">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Я готов</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
   const rows = list.map(p => {
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc), t = teamOf(p.uid);
-    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : p.ready ? '<span class="okc">Готов</span>' : '<span class="mu">Не готов</span>';
-    const action = !t && able && p.ready ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
+    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Резерв ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : '<span class="mu">Не готов</span>');
+    const action = !t && able && p.ready && !p.reserve ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
     return `<tr class="${t ? 'in' : p.ready ? '' : 'nr'}">
       <td><span class="pn">${avatar(p, 's') || '<span class="av s"></span>'}<span><b>${esc(p.nick)}</b>${p.uid === me.uid ? ' <span class="mu sm">(вы)</span>' : ''}<br><span class="sm ${p.online ? 'okc' : 'mu'}">${p.online ? 'в сети' : 'не в сети'}</span>${d && d.statlocker ? ` · <a class="sm" href="${esc(safeUrl(d.statlocker))}" target="_blank" rel="noopener">StatLocker</a>` : ''}</span></span></td>
       <td>${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</td>
@@ -378,7 +385,8 @@ function poolHTML() {
       <td>${status}</td>
       <td>${action}</td></tr>`;
   }).join('');
-  return `<div class="card pool"><div class="poolhead"><h2>Игроки в лобби: ${pl.length} · готовы: ${rd}</h2><div class="btns">${ctl}</div></div>
+  const sched = room && room.startAt ? `<div class="note"><span>${pre ? 'Запись на игру' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b> · основа ${Math.min(pl.length - resv.length, room.mainSize || 12)}/${room.mainSize || 12} · резерв ${resv.length}${pre ? '. В назначенное время нажмите «Я готов».' : ''}</span></div>` : '';
+  return `<div class="card pool">${sched}<div class="poolhead"><h2>Игроки в лобби: ${pl.length} · готовы: ${rd}</h2><div class="btns">${ctl}</div></div>
     ${pl.length ? `<div class="scroll"><table class="ptable stack"><thead><tr><th>Игрок</th><th>Ранг</th><th class="num">Матчи</th><th class="num">Победы</th><th>Любимые герои</th><th>Статус</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="mu">Пока никто не записался. Отправьте друзьям ссылку на комнату.</p>'}
     <span class="mu sm">Ранг и статистика берутся из Deadlock API для игроков, вошедших через Steam. Капитаны берут только готовых игроков.</span></div>`;
 }
@@ -475,7 +483,7 @@ document.addEventListener('click', async e => {
     if (!(await needNick())) return;
     if (!hSeq.some(x => x[0] === 'p')) { toast('В порядке ходов нужен хотя бы один пик'); return; }
     b.disabled = true;
-    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, order: $('pord').value });
+    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, order: $('pord').value, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
     b.disabled = false;
     if (j.error) toast(j.error); else go('/r/' + j.code);
   }
@@ -488,7 +496,7 @@ document.addEventListener('click', async e => {
   else if (a === 'start') act({ type: 'start' });
   else if (a === 'pstart') act({ type: 'pstart' });
   else if (a === 'pend') act({ type: 'pend' });
-  else if (a === 'pjoin') { if (await needNick()) act({ type: 'pready', ready: true }); }
+  else if (a === 'pjoin') { if (await needNick()) act({ type: 'pready', ready: !preReg() }); }
   else if (a === 'pready') { if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
   else if (a === 'pleave') act({ type: 'leave' });
   else if (a === 'kick') act({ type: 'kick', uid: b.dataset.u });
