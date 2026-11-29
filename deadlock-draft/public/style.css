@@ -204,3 +204,4 @@ button,.btn{background:rgba(78,34,130,.55);border-color:var(--ln)}
 @media(max-width:600px){.lobhead.wm{grid-template-columns:minmax(0,1fr)}.meme.lm{justify-self:center;width:220px;max-width:80vw}.board{gap:10px}.team{padding:10px;gap:10px}.tn{font-size:18px}.bs,.ps .e0,.bs .em,.ps .em,.rw .em,.pv .em{width:34px;height:34px}.ps{grid-template-columns:34px minmax(0,1fr);min-height:44px}.ps b{font-size:15px}
 .rosters,.lset{grid-template-columns:minmax(0,1fr)}.grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}.tile .em{font-size:20px}.rw{grid-template-columns:34px minmax(0,1fr)}.who{margin-left:0;width:100%}.who input{flex:1;width:auto}.viewers{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.bs.nx,.ps.nx{animation:none}.tile{transition:none}}
+.tag.rs{background:rgba(255,200,90,.14);color:#ffd27a;border:1px solid rgba(255,200,90,.45)}
