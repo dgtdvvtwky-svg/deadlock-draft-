@@ -131,7 +131,7 @@ background:radial-gradient(120% 85% at 50% 115%,color-mix(in srgb,var(--c) 85%,t
 .rw .pl .x{display:flex;gap:6px;flex-wrap:wrap;margin-left:auto}
 .rw .pl input{min-height:36px;width:150px;font-size:16px;padding:0 10px}
 .rw .stat{font-size:12px;color:var(--mu)}
-.rdy.on{background:var(--tc,var(--ok));color:#14072b;border-color:transparent;box-shadow:0 0 18px var(--tc,var(--ok))}
+.rdy.on{background:var(--tc,var(--am));color:#fff;border-color:transparent;box-shadow:0 0 18px var(--tc,var(--am));text-shadow:0 1px 2px rgba(60,0,40,.45)}
 .lset{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.4fr);gap:12px}
 #modal{position:fixed;inset:0;background:#0009;display:grid;place-items:center;padding:16px;z-index:9}
 #modal[hidden]{display:none}
@@ -200,8 +200,22 @@ button,.btn{background:rgba(78,34,130,.55);border-color:var(--ln)}
 @media(max-width:600px){.hero{grid-template-columns:minmax(0,1fr) 96px;gap:10px}.htxt{display:contents}.hero h1{grid-row:1;grid-column:1}.hero .pillow{grid-row:1;grid-column:2}.hero:has(.meme){grid-template-columns:minmax(0,1fr)}.hero:has(.meme) .htxt{display:grid}.hero .meme{grid-row:auto;grid-column:1;justify-self:center;max-width:230px;margin-top:6px}.hero .lead{grid-row:2;grid-column:1/-1}}
 @media(prefers-reduced-motion:reduce){.pillow *,.meme,.spk{animation:none!important}.pillow .zz text{opacity:1}}
 [hidden]{display:none!important}
-@media(max-width:960px){.board{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"a b" "m m"}.team.A{grid-area:a}.team.B{grid-area:b}.mid{grid-area:m}.homegrid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:960px){.board{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"a b" "m m"}.team.A{grid-area:a}.team.B{grid-area:b}.board>.mid{grid-area:m}.homegrid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.lobhead.wm{grid-template-columns:minmax(0,1fr)}.meme.lm{justify-self:center;width:220px;max-width:80vw}.board{gap:10px}.team{padding:10px;gap:10px}.tn{font-size:18px}.bs,.ps .e0,.bs .em,.ps .em,.rw .em,.pv .em{width:34px;height:34px}.ps{grid-template-columns:34px minmax(0,1fr);min-height:44px}.ps b{font-size:15px}
 .rosters,.lset{grid-template-columns:minmax(0,1fr)}.grid{grid-template-columns:repeat(auto-fill,minmax(72px,1fr))}.tile .em{font-size:20px}.rw{grid-template-columns:34px minmax(0,1fr)}.who{margin-left:0;width:100%}.who input{flex:1;width:auto}.viewers{margin-left:0}}
 @media(prefers-reduced-motion:reduce){.bs.nx,.ps.nx{animation:none}.tile{transition:none}}
 .tag.rs{background:rgba(255,200,90,.14);color:#ffd27a;border:1px solid rgba(255,200,90,.45)}
+/* компактный список игроков без горизонтальной прокрутки */
+.plist{display:grid;min-width:0}
+.prow{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) minmax(0,1.1fr) minmax(0,auto);grid-template-areas:"pc rk st act";gap:6px 12px;align-items:center;padding:8px 2px;border-bottom:1px solid var(--ln);min-width:0}
+.prow.nr>div{opacity:.6}.prow.in>div{opacity:.75}
+.pc{grid-area:pc;display:flex;gap:8px;align-items:center;min-width:0}.prk{grid-area:rk;min-width:0}.pst{grid-area:st;display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;min-width:0}
+.pact{grid-area:act;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:6px;min-width:0}
+.pact .tag{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.avw{position:relative;flex:none}.dot{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;background:#6b5a86;border:2px solid var(--p)}.dot.on{background:var(--ok);box-shadow:0 0 6px var(--ok)}
+.pnm{display:grid;min-width:0;line-height:1.2}.pnick{font:500 15px Rubik,sans-serif;color:inherit;text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}a.pnick:hover{color:var(--am)}
+.pnum{font-size:13px;color:var(--mu);white-space:nowrap}
+.prk .rk{flex-wrap:wrap}
+.tops .em.xs{width:24px;height:24px}
+@media(max-width:640px){.prow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pc act" "rk st"}.pst{justify-content:flex-end}}
+
