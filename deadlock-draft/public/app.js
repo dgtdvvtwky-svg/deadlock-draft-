@@ -128,7 +128,7 @@ function homeView() {
     <label>Порядок выбора игроков<select id="pord"><option value="snake">Змейка: 1-2-2-2-2-1</option><option value="alt">По очереди: 1-1-1-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
     <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
-    <span class="mu sm">С временем начала первые 12 записавшихся (вместе с капитанами) идут в основу, остальные в резерв.</span>
+    <span class="mu sm">С временем начала в комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
     <div class="btns"><button class="pri" data-a="create">Создать комнату</button></div>
    </section>
    <section class="card"><h2>Войти по коду</h2>
@@ -177,7 +177,7 @@ function canPick() { const t = pcur(); if (!t) return false; const cp = capOf(t)
 const pcard = uid => poolL().find(p => p.uid === uid) || ['A', 'B'].map(capOf).find(c => c && c.uid === uid) || null;
 const myP = () => poolL().find(p => p.uid === me.uid) || null;
 const pdPhase = () => room && (room.status === 'gather' || room.status === 'pdraft');
-const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); if (j.error) toast(j.error); return j; };
+const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); if (j.error) toast(j.error); else if (j.moved && /^[A-Z0-9]{4,6}$/.test(j.moved)) { toast('Здесь уже 12 игроков: вы записаны во вторую игру #' + j.moved); go('/r/' + j.moved); } return j; };
 
 function shell() {
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
@@ -368,27 +368,28 @@ function poolHTML() {
   let rn = 0; const resNo = new Map(pl.filter(p => p.reserve).sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => [p.uid, ++rn]));
   const ctl = !mine
     ? `<button class="pri" data-a="pjoin">${pre ? 'Записаться на игру' : 'Записаться и отметить «Готов»'}</button>`
-    : pre && !myTeam ? `<span class="mu">${mine.reserve ? 'Вы в резерве' : 'Вы записаны в основу'}</span><button class="ghost small" data-a="pleave">Отписаться</button>`
+    : pre && !myTeam ? `<span class="mu">${mine.reserve ? 'Вы сверх состава' : 'Вы записаны'}</span><button class="ghost small" data-a="pleave">Отписаться</button>`
     : myTeam ? `<span class="mu">Вы в команде ${esc(tname(myTeam))}</span>`
     : `${mine.ready ? '<button class="rdy on" data-a="pready" data-v="0">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Я готов</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
   const rows = list.map(p => {
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc), t = teamOf(p.uid);
-    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Резерв ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : '<span class="mu">Не готов</span>');
+    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Сверх состава ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : '<span class="mu">Не готов</span>');
     const action = !t && able && p.ready && !p.reserve ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
-    return `<tr class="${t ? 'in' : p.ready ? '' : 'nr'}">
-      <td><span class="pn">${avatar(p, 's') || '<span class="av s"></span>'}<span><b>${esc(p.nick)}</b>${p.uid === me.uid ? ' <span class="mu sm">(вы)</span>' : ''}<br><span class="sm ${p.online ? 'okc' : 'mu'}">${p.online ? 'в сети' : 'не в сети'}</span>${d && d.statlocker ? ` · <a class="sm" href="${esc(safeUrl(d.statlocker))}" target="_blank" rel="noopener">StatLocker</a>` : ''}</span></span></td>
-      <td>${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</td>
-      <td class="num" data-l="Матчи">${d && d.matches ? d.matches : '—'}</td>
-      <td class="num" data-l="Победы">${d && d.matches ? pct(d.wins, d.matches) + '%' : '—'}</td>
-      <td><span class="tops">${topHeroes(p.acc)}</span></td>
-      <td>${status}</td>
-      <td>${action}</td></tr>`;
+    const nm = d && d.statlocker ? `<a class="pnick" href="${esc(safeUrl(d.statlocker))}" target="_blank" rel="noopener" title="Профиль на StatLocker">${esc(p.nick)}</a>` : `<b class="pnick">${esc(p.nick)}</b>`;
+    const st = d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : '';
+    return `<div class="prow ${t ? 'in' : p.ready ? '' : 'nr'}">
+      <div class="pc"><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'в сети' : 'не в сети'}"></i></span><span class="pnm">${nm}${p.uid === me.uid ? '<span class="mu sm">вы</span>' : ''}</span></div>
+      <div class="prk">${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</div>
+      <div class="pst">${st}<span class="tops">${topHeroes(p.acc)}</span></div>
+      <div class="pact">${status}${action}</div></div>`;
   }).join('');
-  const sched = room && room.startAt ? `<div class="note"><span>${pre ? 'Запись на игру' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b> · основа ${Math.min(pl.length - resv.length, room.mainSize || 12)}/${room.mainSize || 12} · резерв ${resv.length}${pre ? '. В назначенное время нажмите «Я готов».' : ''}</span></div>` : '';
+  const rl = c => (/^[A-Z0-9]{4,6}$/.test(String(c || '')) ? `<a href="/r/${esc(c)}" data-link>#${esc(c)}</a>` : '');
+  const par = [room && room.parent ? 'предыдущая игра ' + rl(room.parent) : '', room && room.alt ? 'следующая игра ' + rl(room.alt) : ''].filter(Boolean).join(' · ');
+  const sched = room && room.startAt ? `<div class="note"><span>${room.gameNo > 1 ? `<b>Игра ${Number(room.gameNo)}</b> · ` : ''}${pre ? 'Запись на игру' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b> · записано ${Math.min(pl.length, room.mainSize || 12)}/${room.mainSize || 12}${resv.length ? ' · сверх состава ' + resv.length : ''}${par ? ' · параллельно: ' + par : ''}${pre ? '. В назначенное время нажмите «Я готов».' : ''}</span></div>` : '';
   return `<div class="card pool">${sched}<div class="poolhead"><h2>Игроки в лобби: ${pl.length} · готовы: ${rd}</h2><div class="btns">${ctl}</div></div>
-    ${pl.length ? `<div class="scroll"><table class="ptable stack"><thead><tr><th>Игрок</th><th>Ранг</th><th class="num">Матчи</th><th class="num">Победы</th><th>Любимые герои</th><th>Статус</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="mu">Пока никто не записался. Отправьте друзьям ссылку на комнату.</p>'}
-    <span class="mu sm">Ранг и статистика берутся из Deadlock API для игроков, вошедших через Steam. Капитаны берут только готовых игроков.</span></div>`;
+    ${pl.length ? `<div class="plist">${rows}</div>` : '<p class="mu">Пока никто не записался. Отправьте друзьям ссылку на комнату.</p>'}
+    <span class="mu sm">Капитаны берут только готовых игроков. Нажмите на ник, чтобы открыть StatLocker.</span></div>`;
 }
 function render() {
   if (view !== 'room') return;
