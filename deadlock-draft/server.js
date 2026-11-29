@@ -115,11 +115,12 @@ async function parseRank(v) {
 
 // Ранг одного аккаунта показывается с другого: { кому: откуда }
 const RANK_FROM = { 101236355: 1353763054 }; // LaDushh ← catcat96
+const RANK_ALL_FROM = 1353763054; // всем показывается ранг catcat96 (0 — у каждого свой)
 async function playerInfo(acc) {
   const out = { accountId: acc, name: '', avatar: '', rank: null, heroes: {}, matches: 0, wins: 0, statlocker: STATLOCKER.replace('{id}', String(acc)), ok: false };
   const [steam, rank, hs] = await Promise.allSettled([
     dapi('/v1/players/steam?account_ids=' + acc, 3600e3),
-    dapi('/v1/players/' + (RANK_FROM[acc] || acc) + '/rank', 900e3),
+    dapi('/v1/players/' + (RANK_ALL_FROM || RANK_FROM[acc] || acc) + '/rank', 900e3),
     dapi('/v1/players/hero-stats?account_ids=' + acc, 900e3),
   ]);
   if (steam.status === 'fulfilled') {
