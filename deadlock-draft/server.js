@@ -525,6 +525,16 @@ setInterval(() => {
   for (const R of rooms.values()) if (!R.clients.size && Date.now() - R.d.updatedAt > 12 * 3600e3 && !(R.d.startAt > Date.now())) { clearTimeout(R.tm); rooms.delete(R.d.code); }
   saveSoon();
 }, 10 * 60e3).unref();
+// Параллельные игры: при полной основе следующие записавшиеся идут в связанную комнату со своими командами
+const isFull = d => !!(d.mainSize && d.status === 'gather' && Object.keys(d.pool || {}).length >= d.mainSize);
+function altRoom(R) {
+  const d = R.d;
+  if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
+  const n = (d.gameNo || 1) + 1;
+  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, startAt: d.startAt });
+  R2.d.gameNo = n; R2.d.parent = d.code; d.alt = R2.d.code;
+  return R2;
+}
 // Неготовые игроки, которые ушли со страницы больше минуты назад, удаляются из лобби
 const IDLE_KICK_MS = Number(process.env.IDLE_KICK_MS) || 60e3;
 function seenNow(R, uid) { (R.seen || (R.seen = new Map())).set(uid, Date.now()); }
@@ -684,6 +694,17 @@ async function handle(req, res) {
         rooms.delete(R.d.code);
         saveSoon();
         return send(res, 200, { ok: true });
+      }
+      // Запись на игру: если в основе уже 12, игрок попадает во второе лобби (отдельная параллельная игра)
+      if (b.type === 'pready' || b.type === 'join') {
+        let T = R;
+        for (let i = 0; i < 6 && isFull(T.d) && !T.d.pool[u.uid]; i++) T = altRoom(T);
+        if (T !== R) {
+          const err2 = act(T, u, b);
+          if (err2) return send(res, 400, { error: err2 });
+          broadcast(T); broadcast(R); saveSoon();
+          return send(res, 200, { ok: true, moved: T.d.code });
+        }
       }
       const err = act(R, u, b);
       if (err) return send(res, 400, { error: err });
