@@ -269,4 +269,11 @@ details.how{margin-top:16px}
 .ps.mem:not(.f){display:none}
 .board.gp .track{display:none}
 .board.dn{grid-template-columns:minmax(0,1fr);grid-template-areas:"m"}.board.dn>.team{display:none}.board.dn>.mid{grid-column:1/-1;grid-area:m}
+/* крестики-нолики за первый пик */
+.ttt{display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-top:12px}
+.tttb{display:grid;grid-template-columns:repeat(3,56px);gap:6px}
+.tc{width:56px;height:56px;min-height:56px;padding:0;font:800 28px Unbounded,sans-serif;border-radius:12px;display:grid;place-items:center}
+.tc.A{color:var(--am);text-shadow:0 0 12px var(--am)}.tc.B{color:var(--sa);text-shadow:0 0 12px var(--sa)}
+.tc:disabled{opacity:1;cursor:default}
+.ttts{display:grid;gap:6px;flex:1;min-width:180px}
 
