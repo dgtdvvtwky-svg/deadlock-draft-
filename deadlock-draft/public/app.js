@@ -340,11 +340,22 @@ function teamHTML(t) {
    ${pdPhase() ? '' : `${nb ? `<div><div class="lbl">Баны</div><div class="bans">${bans}</div></div>` : ''}
    <div class="picks"><div class="lbl">Пики</div>${picks}</div>`}`;
 }
+const XO = t => (t === 'A' ? '✕' : t === 'B' ? '◯' : '');
+function tttHTML() {
+  if (!room || (room.status !== 'gather' && room.status !== 'wait')) return '';
+  const g = room.ttt, ok = capOf('A') && capOf('B'), can = isHost() || isCap('A') || isCap('B');
+  if (!g || !Array.isArray(g.b)) return ok && can ? '<div class="btns"><button data-a="ttt">Крестики-нолики за первый пик</button></div>' : '';
+  const my = !g.win && isCap(g.turn);
+  const st = g.win ? `<b style="color:${tc(g.win)}">${esc(tname(g.win))}</b> побеждают и первыми ходят в драфте героев`
+    : `Ходит <b style="color:${tc(g.turn)}">${esc(tname(g.turn))}</b> ${XO(g.turn)}${my ? ' · ваш ход' : ''}${g.draws ? ` · ничьих: ${Number(g.draws)}, играем заново` : ''}`;
+  return `<div class="ttt"><div class="tttb">${g.b.map((c, i) => `<button class="tc ${c === 'A' || c === 'B' ? c : ''}" data-a="tttm" data-i="${i}" ${my && !c ? '' : 'disabled'} aria-label="Клетка ${i + 1}">${XO(c)}</button>`).join('')}</div>
+   <div class="ttts"><span class="mu sm">Крестики-нолики за первый пик: ✕ ${esc(tname('A'))}, ◯ ${esc(tname('B'))}</span><span>${st}</span>${g.win && can ? '<button class="small ghost" data-a="ttt">Сыграть ещё раз</button>' : ''}</div></div>`;
+}
 function turnHTML() {
   if (room.status === 'gather') {
     const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
     return `<div class="wh"><span class="big">Сбор игроков</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
-     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
+     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}${tttHTML()}`;
   }
   if (room.status === 'pdraft') {
     const t = pcur(); if (!t) return '';
@@ -354,7 +365,7 @@ function turnHTML() {
   if (room.status === 'wait') {
     const ok = capOf('A') && capOf('B'), first = eseq()[0];
     return `<div class="wh"><span class="big">${pdOn() ? 'Составы собраны' : 'Ожидание старта'}</span><span class="mu">${pdOn() ? 'Следующий этап: драфт героев.' : ''} ${ok ? 'Оба капитана на местах.' : 'Капитаны занимают места слева и справа.'} Первыми ходят ${esc(tname(first ? first[1] : 'A'))}. Пока место капитана пустое, за эту команду ходит хост.</span></div>
-     ${isHost() ? `<div class="btns">${pdOn() ? '' : '<button data-a="coin">Монетка: кто первый</button>'}<button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}`;
+     ${isHost() ? `<div class="btns">${pdOn() ? '' : '<button data-a="coin">Монетка: кто первый</button>'}<button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}${tttHTML()}`;
   }
   const c = curStep(); if (!c) return '';
   const t = c[1], n = acts().length + 1;
@@ -580,6 +591,8 @@ document.addEventListener('click', async e => {
   else if (a === 'copylink') copy(location.origin + '/r/' + code, 'Ссылка на комнату скопирована');
   else if (a === 'claim') { if (await needNick()) act({ type: 'claim', team: t }); }
   else if (a === 'free') act({ type: 'free', team: t });
+  else if (a === 'ttt') act({ type: 'ttt_start' });
+  else if (a === 'tttm') act({ type: 'ttt_move', i: Number(b.dataset.i) });
   else if (a === 'coin') { const j = await act({ type: 'coin' }); if (!j.error) setTimeout(() => { const f = eseq()[0]; toast('Монетка: первыми ходят ' + tname(f ? f[1] : 'A')); }, 300); }
   else if (a === 'start') act({ type: 'start' });
   else if (a === 'pstart') act({ type: 'pstart' });
