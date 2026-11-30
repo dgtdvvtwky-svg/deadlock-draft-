@@ -1,6 +1,8 @@
 'use strict';
 (() => {
 const $ = id => document.getElementById(id);
+// шрифты Google грузятся без блокировки страницы (через VPN они бывают медленными)
+{ const gf = $('gf'); if (gf) gf.media = 'all'; }
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const safeUrl = u => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '');
 const ROLES = { tank: ['Танки', '#b98a5e'], sup: ['Поддержка', '#4fae84'], gun: ['Стрелки', '#d4694a'], spi: ['Маги', '#9a7be3'], ass: ['Убийцы', '#d35d93'], ini: ['Инициаторы', '#cfa83f'], dis: ['Контроль', '#43aec2'], new: ['Новые', '#9aa0a6'] };
@@ -198,9 +200,12 @@ const chips = (seq, done, cur) => seq.map((x, i) => {
 function seqInfo(s) { const n = k => s.filter(x => x === k).length; return `Баны: ${n('bA')} + ${n('bB')} · пики: ${n('pA')} + ${n('pB')} · всего ходов: ${s.length}`; }
 function homeView() {
   $('app').innerHTML = `<section class="hero"><div class="htxt"><h1>Драфт для Deadlock</h1>
-   <p class="lead">Баны и пики по очереди для двух капитанов, таймер хода и лобби с составами 6 на 6. Входите через Steam, чтобы рядом с ником показывались ранг и статистика по героям, или играйте гостем под ником.</p></div>${memeHTML()}</section>
+   <p class="lead">Создайте комнату и скиньте ссылку. Капитаны набирают игроков, потом драфт героев и лобби 6 на 6.</p></div>${memeHTML()}</section>
   <div class="homegrid">
-   <section class="card"><h2>Новая комната</h2>
+   <section class="card quick">
+    <button class="pri big" data-a="create">Создать комнату</button>
+    <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button>Войти</button></form>
+    <details class="setts"><summary>Настройки драфта</summary>
     <div class="two"><label>Команда 1 (Amber)<input id="nA" maxlength="40" value="Amber Hand"></label><label>Команда 2 (Sapphire)<input id="nB" maxlength="40" value="Sapphire Flame"></label></div>
     <label>Формат<select id="fmt">${Object.entries(PRE).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}<option value="custom">Свой порядок</option></select></label>
     <div class="seqbox"><div class="track" id="seqv"></div>
@@ -211,13 +216,10 @@ function homeView() {
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
     <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
     <span class="mu sm">С временем начала в комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
-    <div class="btns"><button class="pri" data-a="create">Создать комнату</button></div>
+    </details>
    </section>
-   <section class="card"><h2>Войти по коду</h2>
-    <form id="joinf"><input id="jcode" maxlength="6" placeholder="Например, K7QM" autocomplete="off" aria-label="Код комнаты"><button class="pri">Войти</button></form>
-    <h2>Комнаты</h2><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div>
-   </section></div>
-  <p class="how"><b>Как это работает.</b> Хост создаёт комнату и отправляет ссылку. Все игроки заходят, записываются и отмечают готовность. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p>`;
+   <section class="card"><h2>Открытые комнаты</h2><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></section></div>
+  <details class="how"><summary>Как это работает</summary> Хост создаёт комнату и отправляет ссылку. Все игроки заходят, записываются и отмечают готовность. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</details>`;
   $('fmt').value = hPre; seqPaint();
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
@@ -340,7 +342,7 @@ function teamHTML(t) {
 function turnHTML() {
   if (room.status === 'gather') {
     const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
-    return `<div class="wh"><span class="big">Сбор игроков</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: займите места слева и справа.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
+    return `<div class="wh"><span class="big">Сбор игроков</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
      ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
   }
   if (room.status === 'pdraft') {
@@ -375,7 +377,7 @@ function actHTML() {
   const del = isHost() ? `<button class="ghost small" data-a="del">${delArm > Date.now() ? 'Точно удалить?' : 'Удалить комнату'}</button>` : '';
   if (pdPhase()) {
     const pu = (isHost() && ppicks().length) ? '<button class="ghost" data-a="undo">Отменить выбор</button>' : '';
-    const pe = isHost() ? `<button class="ghost small" data-a="pend">${room.status === 'gather' ? 'Без выбора игроков' : 'Закончить выбор'}</button>` : '';
+    const pe = isHost() && room.status !== 'gather' ? '<button class="ghost small" data-a="pend">Закончить выбор</button>' : '';
     const t = pcur(), cp = t && capOf(t);
     const msg = room.status === 'gather' ? 'Ждём готовности игроков.' : canPick() ? 'Нажмите «Взять» у игрока в таблице.' : `Ждём выбор: ${esc(tname(t))}${cp ? ' (' + esc(cp.nick) + ')' : ''}`;
     return `<span class="pv mu">${msg}</span>${pu}${pe}${del}`;
@@ -419,12 +421,12 @@ function lobbyHTML() {
   const nx = String(room.next || '');
   return `<div class="lob"><div class="lobhead${MEMES.length ? ' wm' : ''}"><div class="lht"><h2>Лобби готово</h2><span class="mu">${esc(tname('A'))} против ${esc(tname('B'))} · комната #${esc(code)}</span><span class="mu sm">${MEMES.length ? 'Мем этой игры ✦' : ''}</span></div>${MEMES.length ? memeHTML(memeFor(code), 'lm') : ''}</div>
    ${/^[A-Z0-9]{4,6}$/.test(nx) ? `<div class="note"><span>Хост создал реванш: комната #${esc(nx)}</span><a class="btn pri small" href="/r/${esc(nx)}" data-link>Перейти</a></div>` : ''}
-   <div class="rosters">${ros('A')}${ros('B')}</div>
    <div class="lset"><label>Код лобби из игры<input id="lcode" maxlength="24" placeholder="${edit ? 'Вставьте код приватного лобби' : 'Хост ещё не вставил код'}" value="${esc(L.code)}" ${edit ? '' : 'readonly'}></label>
     <label>Регион сервера<select id="lreg" ${edit ? '' : 'disabled'}>${Object.entries(REG).map(([k, v]) => `<option value="${k}"${L.region === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Заметка<input id="lnote" maxlength="80" placeholder="Например: старт в 21:00, войс в Discord" value="${esc(L.note)}" ${edit ? '' : 'readonly'}></label></div>
    ${edit ? `<div class="note"><span>Лобби можно создать ботом: он сам создаст приватное лобби в Deadlock и вставит код сюда. Заходите по коду, жмите «Готов» и стартуйте в течение 15 минут (потом бот уходит). Или создайте лобби в игре сами и вставьте код.</span><button class="pri small" data-a="botlobby"${room.party && Date.now() - room.party.at < 14 * 60e3 ? ' disabled' : ''}>Создать лобби ботом</button></div>` : ''}
    ${room.party && room.party.match ? `<div class="note"><span>Матч начался: #${Number(room.party.match)}. Статистика появится через 5–120 минут после игры.</span><a class="btn small" href="/m/${Number(room.party.match)}" data-link>Статистика матча</a></div>` : ''}
+   <div class="rosters">${ros('A')}${ros('B')}</div>
    ${rivalHTML()}
    <div class="btns"><button class="pri" data-a="copylobby">Скопировать для Discord</button>${isHost() ? '<button data-a="rematch">Реванш (первой ходит другая команда)</button><button class="ghost" data-a="undo">Отменить последний пик</button>' : ''}<a class="btn ghost" href="/" data-link>Новый драфт</a></div></div>`;
 }
@@ -488,10 +490,10 @@ function render() {
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">в комнате: ${vs.length}</span>`;
   $('tA').innerHTML = teamHTML('A'); $('tB').innerHTML = teamHTML('B');
   const done = room.status === 'done';
-  $('draftC').hidden = done; $('lobbyC').hidden = !done;
+  $('draftC').hidden = done; $('lobbyC').hidden = !done; $('board').classList.toggle('dn', !!done);
   if (done) { $('lobbyC').innerHTML = lobbyHTML(); return; }
   const pdp = pdPhase();
-  $('heroC').hidden = pdp; $('pdC').hidden = !pdp;
+  $('heroC').hidden = pdp; $('pdC').hidden = !pdp; $('board').classList.toggle('gp', !!pdp);
   if (pdp) {
     const ps = ppicks().length;
     if (ps !== lastPSeen) { if (lastPSeen >= 0 && room.lastAutoP === ps - 1 && ps > lastPSeen) toast('Время вышло: игрок выбран случайно'); lastPSeen = ps; }
