@@ -8,6 +8,7 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const zlib = require('zlib');
 const crypto = require('crypto');
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -606,10 +607,21 @@ function serveStatic(req, res, p) {
   fs.readFile(f, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC_HEADERS }); res.end('Не найдено'); return; }
     const ext = path.extname(f);
-    res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300', ...SEC_HEADERS });
+    // файлы с ?v= меняют адрес при каждом обновлении, поэтому телефон может держать их в кэше долго
+    const versioned = /[?&]v=\d+/.test(req.url || '');
+    const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300', Vary: 'Accept-Encoding', ...SEC_HEADERS };
+    if (/gzip/.test(req.headers['accept-encoding'] || '') && /^\.(js|css|html|svg|json|txt)$/.test(ext) && buf.length > 1024) {
+      const hit = gzCache.get(f);
+      let gz = hit && hit.src.equals(buf) ? hit.gz : null;
+      if (!gz) { gz = zlib.gzipSync(buf, { level: 9 }); gzCache.set(f, { src: buf, gz }); }
+      res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip' });
+      return res.end(gz);
+    }
+    res.writeHead(200, headers);
     res.end(buf);
   });
 }
+const gzCache = new Map();
 
 /* ---------- Статистика матчей ----------
    Источник: Deadlock API. Кастомные игры (match_mode 2) ищутся в истории известных игроков;
