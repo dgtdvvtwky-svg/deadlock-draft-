@@ -117,6 +117,8 @@ async function parseRank(v) {
 // Ранг одного аккаунта показывается с другого: { кому: откуда }
 const RANK_FROM = { 101236355: 1353763054 }; // LaDushh ← catcat96
 const RANK_ALL_FROM = 1353763054; // всем показывается ранг catcat96 (0 — у каждого свой)
+// Всем показывается один ранг с иконкой Eternus 6 (пустое имя — обычные ранги)
+const RANK_FIXED_NAME = 'Panternus 6';
 async function playerInfo(acc) {
   const out = { accountId: acc, name: '', avatar: '', rank: null, heroes: {}, matches: 0, wins: 0, statlocker: STATLOCKER.replace('{id}', String(acc)), ok: false };
   const [steam, rank, hs] = await Promise.allSettled([
@@ -128,7 +130,8 @@ async function playerInfo(acc) {
     const p = Array.isArray(steam.value) ? steam.value[0] : steam.value;
     if (p) { out.name = clean(p.personaname, 40); out.avatar = httpsUrl(p.avatarmedium) || httpsUrl(p.avatar) || httpsUrl(p.avatarfull); }
   }
-  if (rank.status === 'fulfilled') out.rank = await parseRank(rank.value);
+  if (RANK_FIXED_NAME) { const r = await parseRank({ badge: 116 }); out.rank = { tier: 11, sub: 6, img: (r && r.img) || DAPI + '/v1/assets/ranks/11/6/image', name: RANK_FIXED_NAME }; }
+  else if (rank.status === 'fulfilled') out.rank = await parseRank(rank.value);
   if (hs.status === 'fulfilled' && Array.isArray(hs.value)) {
     for (const e of hs.value) {
       const hid = num(e && e.hero_id);
@@ -293,7 +296,7 @@ function makeRoom(o) {
     code, createdAt: Date.now(), updatedAt: Date.now(), host: o.host.uid, hostNick: clean(o.host.nick, 24),
     seq: o.seq, timer: o.timer, names: o.names, cap: o.cap || { A: null, B: null }, status: o.pd ? 'gather' : 'wait', flip: !!o.flip,
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
-    pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'alt' ? 'alt' : 'snake', size: 6, picks: [] },
+    pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] },
     startAt: o.startAt || 0, mainSize: o.pd && o.startAt ? 12 : 0,
   };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
