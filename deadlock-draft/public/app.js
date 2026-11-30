@@ -8,6 +8,7 @@ const safeUrl = u => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) 
 const ROLES = { tank: ['Танки', '#b98a5e'], sup: ['Поддержка', '#4fae84'], gun: ['Стрелки', '#d4694a'], spi: ['Маги', '#9a7be3'], ass: ['Убийцы', '#d35d93'], ini: ['Инициаторы', '#cfa83f'], dis: ['Контроль', '#43aec2'], new: ['Новые', '#9aa0a6'] };
 const SIDE = { A: 'Hidden King', B: 'Archmother' };
 const PRE = {
+  alt: ['По очереди: 4 бана, пики A-B-A-B', 'bA bB bA bB pA pB pA pB pA pB pA pB pA pB pA pB'],
   tour: ['Турнирный: 2 фазы банов', 'bA bB bA bB pA pB pB pA pA pB bB bA bB bA pB pA pA pB pB pA'],
   std: ['Стандарт: 4 бана, змейка', 'bA bB bA bB pA pB pB pA pA pB pB pA pA pB pB pA'],
   heavy: ['Много банов: 10 банов', 'bA bB bA bB bA bB pA pB pB pA bB bA bB bA pB pA pA pB pB pA pA pB'],
@@ -50,7 +51,7 @@ let me = { uid: '', nick: '', avatar: '', acc: null, steam: false };
 let H = [], HM = {}, HID = {};
 let view = 'home', code = null, room = null, es = null, offset = 0, sel = null, roleF = 'all', q = '';
 let listT = null, delArm = 0, pending = false, lastStepSeen = -1, lastPSeen = -1;
-let hSeq = PRE.tour[1].split(' '), hPre = 'tour';
+let hSeq = PRE.alt[1].split(' '), hPre = 'alt';
 const stats = {};
 
 const toastEl = $('toast'); let toastT;
@@ -212,7 +213,7 @@ function homeView() {
      <div class="seqed"><button class="small" data-a="sq" data-v="bA">+ Бан A</button><button class="small" data-a="sq" data-v="bB">+ Бан B</button><button class="small" data-a="sq" data-v="pA">+ Пик A</button><button class="small" data-a="sq" data-v="pB">+ Пик B</button><button class="small ghost" data-a="sqdel">Убрать последний</button><button class="small ghost" data-a="sqclr">Очистить</button></div>
      <span class="mu sm" id="seqi"></span></div>
     <label class="chk"><input type="checkbox" id="pdon" checked> Сначала капитаны выбирают игроков из лобби</label>
-    <label>Порядок выбора игроков<select id="pord"><option value="snake">Змейка: 1-2-2-2-2-1</option><option value="alt">По очереди: 1-1-1-1</option></select></label>
+    <label>Порядок выбора игроков<select id="pord"><option value="alt" selected>По очереди: 1-1-1-1</option><option value="snake">Змейка: 1-2-2-2-2-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
     <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
     <span class="mu sm">С временем начала в комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
