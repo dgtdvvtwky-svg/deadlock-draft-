@@ -243,3 +243,30 @@ button,.btn{background:rgba(78,34,130,.55);border-color:var(--ln)}
 .rivals{margin-top:12px}
 @media(max-width:820px){.stgrid,.mteams{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.lhead{display:none}.lrow{grid-template-columns:24px minmax(0,1fr) auto auto;}.lrow>span:nth-child(5),.lrow>span:nth-child(6){display:none}.mrow{grid-template-columns:minmax(0,1fr) auto}.mhead,.mprow{grid-template-columns:minmax(0,1fr) 62px 44px 44px}.mhead>span:last-child,.mprow>span:last-child{display:none}}
+/* телефон и простой интерфейс */
+.quick{display:grid;gap:12px}
+.btn.big,button.big{font-size:19px;padding:16px 20px;border-radius:16px;width:100%}
+.qjoin{display:flex;gap:8px}.qjoin input{flex:1;min-width:0;text-transform:uppercase}
+details.setts summary,details.how summary{cursor:pointer;font:600 15px Rubik,sans-serif;color:var(--mu);padding:6px 0;list-style:none}
+details.setts summary::before,details.how summary::before{content:'▸ ';color:var(--am)}details[open].setts summary::before,details[open].how summary::before{content:'▾ '}
+details.setts[open]{display:grid;gap:12px}
+details.how{margin-top:16px}
+.board.gp #pdC{order:-1}
+@media(max-width:960px){.board.gp{grid-template-areas:"m m" "a b"}}
+@media(max-width:600px){
+ .bar{gap:8px}.who{gap:6px}.who .btn.small,.who button.small{padding:7px 10px;font-size:13px}#mynick{width:110px}
+ .hero{gap:10px}.hero h1{font-size:28px}.hero .lead{font-size:15px}
+ .hero:has(.meme){grid-template-columns:minmax(0,1fr) 108px;align-items:center}.hero:has(.meme) .htxt{grid-column:1;grid-row:1}.hero:has(.meme) .meme{grid-column:2;grid-row:1;width:108px;max-width:108px;margin:0;justify-self:end}.hero:has(.meme) .spk{font-size:16px}
+ .ps.mem:not(.f){display:none}
+ .board.gp .track{display:none}
+ .card{padding:14px}
+ button,.btn{min-height:42px}
+ input,select{font-size:16px}
+}
+.board.gp .actbar{position:static}
+@media(max-width:600px){.board,.board.gp{grid-template-areas:"m m" "a b"}.board.dn>.team{display:none}.meme.lm{width:140px}.lobhead.wm{grid-template-columns:minmax(0,1fr) 120px}.lobhead.wm .meme.lm{width:120px;justify-self:end}}
+/* проще на любом экране: без пустых слотов и лишних полосок, в лобби только лобби */
+.ps.mem:not(.f){display:none}
+.board.gp .track{display:none}
+.board.dn{grid-template-columns:minmax(0,1fr);grid-template-areas:"m"}.board.dn>.team{display:none}.board.dn>.mid{grid-column:1/-1;grid-area:m}
+
