@@ -89,10 +89,88 @@ function heroStat(acc, h) { const d = sd(acc); if (!d || !h || !h.heroId) return
 /* ---------- шапка ---------- */
 function renderHeader() {
   const back = view === 'room' && code ? '?back=' + encodeURIComponent('/r/' + code) : '';
-  $('hdr').innerHTML = me.steam
+  $('hdr').innerHTML = '<a class="btn ghost small" href="/stats" data-link>Статистика</a>' + (me.steam
     ? `<span class="chipme">${avatar(me)}${esc(me.nick)}</span>${rankHTML(me.acc)}<button class="ghost small" data-a="logout">Выйти</button>`
-    : `<input id="mynick" maxlength="24" placeholder="Ваш ник (гость)" aria-label="Ваш ник" value="${esc(me.nick)}"><a class="btn steam small" href="/auth/steam${back}">${STEAM_ICON}Войти через Steam</a>`;
+    : `<input id="mynick" maxlength="24" placeholder="Ваш ник (гость)" aria-label="Ваш ник" value="${esc(me.nick)}"><a class="btn steam small" href="/auth/steam${back}">${STEAM_ICON}Войти через Steam</a>`);
   if (me.acc) loadStats(me.acc);
+}
+
+
+/* ---------- статистика матчей ---------- */
+const nmOf = (N, a) => (N && N[a] && N[a].n) || (a ? 'игрок ' + a : '—');
+const avOf = (N, a) => (N && N[a] && safeUrl(N[a].av) ? `<img class="av s" src="${esc(N[a].av)}" alt="">` : '<span class="av s"></span>');
+const plink = (N, a) => (a ? `<a class="plk" href="/p/${Number(a)}" data-link>${avOf(N, a)}<span>${esc(nmOf(N, a))}</span></a>` : '<span class="mu">бот</span>');
+const hico = id => { const h = HID[id]; return h ? `<span title="${esc(h.name)}">${em(h, 'xs')}</span>` : ''; };
+const dtx = t => new Date(t * 1000).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const mins = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+const kdaOf = x => (x.d ? (x.k + x.a) / x.d : x.k + x.a).toFixed(1);
+const fmtK = n => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n));
+const mvpB = r => (r === 1 ? '<span class="mvp m1">MVP</span>' : r === 2 ? '<span class="mvp m2">2 место</span>' : r === 3 ? '<span class="mvp m3">3 место</span>' : '');
+const TEAMN = ['Amber · Hidden King', 'Sapphire · Archmother'];
+const stTop = (title, back) => `<div class="top"><a href="${back || '/'}" class="btn ghost small" data-link>← ${back ? 'Назад' : 'Комнаты'}</a><h1 class="pt">${title}</h1><a class="btn ghost small" href="/stats" data-link>Все матчи</a></div>`;
+
+async function statsView() {
+  $('app').innerHTML = stTop('Статистика') + '<div id="sv"><div class="card"><p class="mu">Загружаем матчи…</p></div></div>';
+  const j = await api('/api/stats'); if (view !== 'stats') return;
+  if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
+  const N = j.names || {}, P = (j.players || []).filter(x => x.g > 0), M = j.matches || [];
+  const lb = P.slice(0, 50).map((x, i) => `<div class="lrow"><span class="lnum">${i + 1}</span>${plink(N, x.acc)}<span>${x.g} игр</span><span>${pct(x.w, x.g)}%</span><span>${x.mvp ? '<span class="mvp m1">MVP ×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">KDA ${kdaOf(x)}</span></div>`).join('');
+  const ms = M.map(m => `<a class="mrow" href="/m/${m.id}" data-link><span>${esc(dtx(m.start))}</span><span class="mu">${mins(m.dur)}</span><span class="tag ${m.win === 0 ? 'A' : 'B'}">Победа ${m.win === 0 ? 'Amber' : 'Sapphire'}</span><span class="mvpn">${m.mvp ? '<span class="mvp m1">MVP</span> ' + esc(nmOf(N, m.mvp)) : ''}</span></a>`).join('');
+  $('sv').innerHTML = `<div class="stgrid">
+    <div class="card"><h2>Лидеры</h2><span class="mu sm">Только наши кастомные игры: победы, MVP по версии Deadlock и KDA.</span>
+      ${lb ? `<div class="lhead"><span>#</span><span>Игрок</span><span>Игры</span><span>Победы</span><span>MVP</span><span>KDA</span></div>${lb}` : `<p class="mu">${j.ready ? 'Пока нет сыгранных матчей.' : 'Собираем историю из Deadlock API, обновите страницу через минуту.'}</p>`}</div>
+    <div class="card"><h2>Матчи</h2>${ms || '<p class="mu">Матчей пока нет.</p>'}
+      <div class="addm"><input id="addmid" inputmode="numeric" placeholder="Номер матча Deadlock"><button data-a="addmatch">Добавить</button></div>
+      <span class="mu sm">Игры находятся сами по истории игроков, вошедших через Steam. Если матча нет, добавьте его по номеру.</span></div></div>`;
+}
+
+async function matchView(id) {
+  $('app').innerHTML = stTop('Матч #' + esc(id), '/stats') + '<div id="sv"><div class="card"><p class="mu">Загружаем матч…</p></div></div>';
+  const j = await api('/api/stats/match/' + id); if (view !== 'stats') return;
+  if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
+  const s = j.match, N = j.names || {};
+  const team = t => {
+    const ps = s.players.filter(p => p.team === t).sort((a, b) => (a.mvp || 9) - (b.mvp || 9) || b.k - a.k);
+    return `<div class="card mteam ${t === 0 ? 'A' : 'B'}"><h2>${TEAMN[t]} ${s.win === t ? '<span class="okc">Победа</span>' : '<span class="mu">Поражение</span>'}</h2>
+      <div class="mhead"><span>Игрок</span><span>У/С/П</span><span>Души</span><span>Урон</span><span>Лечение</span></div>
+      ${ps.map(p => `<div class="mprow${p.mvp === 1 ? ' ismvp' : ''}"><span class="mpl">${hico(p.hero)}${plink(N, p.acc)}${mvpB(p.mvp)}</span><span><b>${p.k}</b>/${p.d}/${p.a}</span><span>${fmtK(p.nw)}</span><span>${fmtK(p.dmg)}</span><span>${fmtK(p.heal)}</span></div>`).join('')}</div>`;
+  };
+  const duels = Object.entries(s.kv || {}).map(([k, n]) => { const [a, b] = k.split('>').map(Number); return { a, b, n, back: (s.kv || {})[b + '>' + a] || 0 }; })
+    .filter(x => x.n >= 2).sort((x, y) => y.n - x.n).slice(0, 6);
+  $('sv').innerHTML = `<div class="note"><span>${esc(dtx(s.start))} · длительность ${mins(s.dur)} · победа ${s.win === 0 ? 'Amber' : 'Sapphire'}${j.ours ? '' : ' · <span class="mu">не наша игра</span>'}</span></div>
+    <div class="mteams">${team(0)}${team(1)}</div>
+    ${duels.length ? `<div class="card"><h2>Дуэли матча</h2>${duels.map(x => `<div class="duel">${plink(N, x.a)}<span>убил(а)</span>${plink(N, x.b)}<b>${x.n} раз</b>${x.back ? `<span class="mu">в ответ ${x.back}</span>` : ''}</div>`).join('')}</div>` : ''}`;
+}
+
+async function playerView(acc) {
+  $('app').innerHTML = stTop('Игрок', '/stats') + '<div id="sv"><div class="card"><p class="mu">Загружаем…</p></div></div>';
+  const j = await api('/api/stats/player/' + acc); if (view !== 'stats') return;
+  if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
+  const N = j.names || {}, T = j.total;
+  const fav = Object.entries(T.heroes || {}).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([h, n]) => `<span class="fh">${hico(Number(h))}<span class="sm">${n}</span></span>`).join('');
+  const rv = (j.rivals || []).map(r => `<div class="rvrow">${plink(N, r.b)}<span>${r.g} игр</span><span>победы ${r.aw}:${r.bw}</span><span>убийства ${r.ak}:${r.bk}</span></div>`).join('');
+  const mt = (j.mates || []).map(m => `<div class="rvrow">${plink(N, m.acc)}<span>${m.g} игр вместе</span><span>${pct(m.w, m.g)}% побед</span></div>`).join('');
+  const gm = (j.games || []).map(g => { const x = g.me || {}; const won = g.win === x.team; return `<a class="mrow" href="/m/${g.id}" data-link><span>${esc(dtx(g.start))}</span><span>${hico(x.hero)}</span><span class="${won ? 'okc' : 'mu'}">${won ? 'Победа' : 'Поражение'}</span><span>${x.k}/${x.d}/${x.a}</span><span>${mvpB(x.mvp)}</span></a>`; }).join('');
+  $('sv').innerHTML = `<div class="card phead">${avOf(N, Number(acc)).replace('av s', 'av l')}<div><h2>${esc(nmOf(N, Number(acc)))}</h2>
+      <div class="pstats"><span><b>${T.g}</b> игр</span><span><b>${pct(T.w, T.g)}%</b> побед</span><span><b>${T.mvp}</b> MVP</span><span><b>${T.top3}</b> в топ-3</span><span>KDA <b>${kdaOf(T)}</b></span>${T.g ? `<span>в среднем ${(T.k / T.g).toFixed(1)}/${(T.d / T.g).toFixed(1)}/${(T.a / T.g).toFixed(1)}</span>` : ''}</div>
+      ${fav ? `<div class="favh">${fav}</div>` : ''}</div></div>
+    <div class="stgrid"><div class="card"><h2>Противостояния</h2><span class="mu sm">Игры в разных командах. Счёт: этот игрок против соперника.</span>${rv || '<p class="mu">Пока нет.</p>'}</div>
+    <div class="card"><h2>Чаще всего в команде с</h2>${mt || '<p class="mu">Пока нет.</p>'}</div></div>
+    <div class="card"><h2>Последние игры</h2>${gm || `<p class="mu">${j.ready ? 'Игр пока нет.' : 'Собираем историю, обновите страницу через минуту.'}</p>`}</div>`;
+}
+
+/* очные встречи соперников в комнате */
+let rivKey = '', rivData = null;
+function rivalHTML() {
+  if (!room || !pdOn()) return '';
+  const accs = t => [...new Set([room.cap && room.cap[t] && room.cap[t].acc, ...teamUids(t).map(u => { const p = pcard(u); return p && p.acc; })].filter(Boolean))];
+  const A = accs('A'), B = accs('B');
+  if (!A.length || !B.length) return '';
+  const key = A.join(',') + '|' + B.join(',');
+  if (key !== rivKey) { rivKey = key; rivData = null; api('/api/stats/h2h?a=' + A.join(',') + '&b=' + B.join(',')).then(j => { if (rivKey === key) { rivData = j && !j.error ? j : { pairs: [] }; if (view === 'room') render(); } }); }
+  if (!rivData || !rivData.pairs || !rivData.pairs.length) return '';
+  const N = rivData.names || {};
+  return `<div class="card rivals"><h2>Снова друг против друга</h2>${rivData.pairs.map(r => `<div class="rvrow">${plink(N, r.a)}<span class="mu">против</span>${plink(N, r.b)}<span>${r.g} игр · победы ${r.aw}:${r.bw}</span><span>убийства ${r.ak}:${r.bk}${r.last ? ` · в прошлый раз ${r.last.ak}:${r.last.bk}` : ''}</span></div>`).join('')}</div>`;
 }
 
 /* ---------- навигация ---------- */
@@ -101,7 +179,11 @@ function route() {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(location.pathname);
   if (es) { es.close(); es = null; }
   clearInterval(listT); room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
+  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname);
   if (m) { view = 'room'; code = m[1].toUpperCase(); shell(); connect(); }
+  else if (/^\/stats\/?$/.test(location.pathname)) { view = 'stats'; code = null; statsView(); }
+  else if (mm) { view = 'stats'; code = null; matchView(mm[1]); }
+  else if (pp) { view = 'stats'; code = null; playerView(pp[1]); }
   else { view = 'home'; code = null; homeView(); loadList(); listT = setInterval(loadList, 8000); }
   renderHeader();
   window.scrollTo(0, 0);
@@ -341,7 +423,9 @@ function lobbyHTML() {
    <div class="lset"><label>Код лобби из игры<input id="lcode" maxlength="24" placeholder="${edit ? 'Вставьте код приватного лобби' : 'Хост ещё не вставил код'}" value="${esc(L.code)}" ${edit ? '' : 'readonly'}></label>
     <label>Регион сервера<select id="lreg" ${edit ? '' : 'disabled'}>${Object.entries(REG).map(([k, v]) => `<option value="${k}"${L.region === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Заметка<input id="lnote" maxlength="80" placeholder="Например: старт в 21:00, войс в Discord" value="${esc(L.note)}" ${edit ? '' : 'readonly'}></label></div>
-   <span class="mu sm">Само лобби в Deadlock создаёт хост в игре: у игры нет открытого API для этого. Код, вставленный сюда, сразу видят все в комнате.</span>
+   ${edit ? `<div class="note"><span>Лобби можно создать ботом: он сам создаст приватное лобби в Deadlock и вставит код сюда. Заходите по коду, жмите «Готов» и стартуйте в течение 15 минут (потом бот уходит). Или создайте лобби в игре сами и вставьте код.</span><button class="pri small" data-a="botlobby"${room.party && Date.now() - room.party.at < 14 * 60e3 ? ' disabled' : ''}>Создать лобби ботом</button></div>` : ''}
+   ${room.party && room.party.match ? `<div class="note"><span>Матч начался: #${Number(room.party.match)}. Статистика появится через 5–120 минут после игры.</span><a class="btn small" href="/m/${Number(room.party.match)}" data-link>Статистика матча</a></div>` : ''}
+   ${rivalHTML()}
    <div class="btns"><button class="pri" data-a="copylobby">Скопировать для Discord</button>${isHost() ? '<button data-a="rematch">Реванш (первой ходит другая команда)</button><button class="ghost" data-a="undo">Отменить последний пик</button>' : ''}<a class="btn ghost" href="/" data-link>Новый драфт</a></div></div>`;
 }
 
@@ -512,6 +596,8 @@ document.addEventListener('click', async e => {
   else if (a === 'slot') { if (b.dataset.m === 'me' && !(await needNick())) return; act({ type: 'slot', key: b.dataset.k, mode: b.dataset.m }); }
   else if (a === 'ready') act({ type: 'ready', team: t });
   else if (a === 'copylobby') copy(summary(), 'Состав скопирован');
+  else if (a === 'botlobby') { b.disabled = true; const j = await api('/api/rooms/' + code + '/botlobby', {}); if (j.error) { toast(j.error); b.disabled = false; } else toast('Лобби создано, код: ' + j.code); }
+  else if (a === 'addmatch') { const v = ($('addmid') || {}).value || ''; b.disabled = true; const j = await api('/api/stats/add', { id: v }); b.disabled = false; if (j.error) toast(j.error); else go('/m/' + j.id); }
   else if (a === 'rematch') { b.disabled = true; const j = await api('/api/rooms/' + code + '/rematch', {}); b.disabled = false; if (j.error) toast(j.error); else go('/r/' + j.code); }
   else if (a === 'nextmeme') { if (view !== 'home' || MEMES.length < 2) return; memeIdx = (memeIdx + 1) % MEMES.length; const img = b.querySelector('img'); if (img) img.src = MEMES[memeIdx]; }
   else if (a === 'mclose') $('modal').hidden = true;
