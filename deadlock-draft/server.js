@@ -237,6 +237,7 @@ async function steamReturn(req, res, url) {
   const sid = await verifySteam(url.searchParams, baseUrl(req) + '/auth/steam/return');
   if (!sid) { res.writeHead(302, { Location: '/?login=fail' }); res.end(); return; }
   const acc = Number(BigInt(sid) - STEAM64_BASE);
+  noteAcc(acc);
   const prof = await steamProfile(sid, acc);
   writeSession(req, res, { uid: 's:' + sid, sid, acc, nick: prof.name || 'Steam ' + acc, avatar: prof.avatar || '' });
   const back = parseCookies(req).dlk_back;
@@ -313,7 +314,8 @@ function pub(R) {
   const online = new Set([...R.clients].map(c => c.u.uid));
   const rs = reserveSet(R.d);
   const pool = Object.values(R.d.pool || {}).map(p => ({ ...p, online: online.has(p.uid), reserve: rs.has(p.uid) }));
-  return { ...R.d, pool, viewers: viewers(R), serverNow: Date.now() };
+  const party = R.d.party ? { at: R.d.party.at, match: R.d.party.match || 0 } : null;
+  return { ...R.d, party, pool, viewers: viewers(R), serverNow: Date.now() };
 }
 function broadcast(R, event = 'state') {
   R.d.updatedAt = Date.now();
@@ -598,7 +600,7 @@ function limited(key, ms) {
   return false;
 }
 function serveStatic(req, res, p) {
-  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) ? '/index.html' : p;
+  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|m\/\d{6,12}|p\/\d{1,10})\/?$/.test(p) ? '/index.html' : p;
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
   fs.readFile(f, (err, buf) => {
@@ -607,6 +609,161 @@ function serveStatic(req, res, p) {
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=300', ...SEC_HEADERS });
     res.end(buf);
   });
+}
+
+/* ---------- Статистика матчей ----------
+   Источник: Deadlock API. Кастомные игры (match_mode 2) ищутся в истории известных игроков;
+   «наша» игра — где не меньше STATS_MIN_KNOWN известных игроков (или матч привязан к комнате через бота).
+   Базы данных нет: после перезапуска история собирается заново из API. */
+const SEED_ACCS = [1353763054, 101236355, 760465647, 1793670006, 480939766, 350674800, 1389015277, 1106190548, 108429065, 1042887739];
+const STATS_MIN_KNOWN = 4;
+const known = new Set(SEED_ACCS);
+const metaSum = new Map();   // match_id -> сводка (наша или нет)
+const metaFail = new Map();  // match_id -> { n, next }
+const pinned = new Set();    // матчи, добавленные вручную или через бота
+const pnames = new Map();    // acc -> { n, av, t }
+let statsBusy = false, statsAt = 0, statsReady = false;
+const noteAcc = a => { a = Number(a); if (a > 0 && a < 4294967296) known.add(a); };
+
+async function dapiRaw(p) {
+  const headers = { Accept: 'application/json', 'User-Agent': 'deadlock-draft/1.0' };
+  if (process.env.DEADLOCK_API_KEY) headers['X-API-KEY'] = process.env.DEADLOCK_API_KEY;
+  const r = await fetch(DAPI + p, { headers, signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error('Deadlock API ' + r.status);
+  return r.json();
+}
+function summarize(mi) {
+  const P = Array.isArray(mi.players) ? mi.players : [];
+  const bySlot = {}; for (const p of P) bySlot[p.player_slot] = p;
+  const players = P.map(p => {
+    const st = Array.isArray(p.stats) && p.stats.length ? p.stats[p.stats.length - 1] : {};
+    return { acc: Number(p.account_id) || 0, team: p.team, hero: p.hero_id, k: p.kills | 0, d: p.deaths | 0, a: p.assists | 0,
+      nw: p.net_worth | 0, dmg: st.player_damage | 0, heal: (st.player_healing | 0), lh: p.last_hits | 0, lvl: p.level | 0, mvp: Number(p.mvp_rank) || 0 };
+  });
+  const kv = {};
+  for (const p of P) for (const dd of (p.death_details || [])) {
+    const k = bySlot[dd.killer_player_slot];
+    if (!k || !k.account_id || k.team === p.team) continue;
+    const key = k.account_id + '>' + p.account_id; kv[key] = (kv[key] || 0) + 1;
+  }
+  return { id: Number(mi.match_id), start: Number(mi.start_time) || 0, dur: Number(mi.duration_s) || 0, win: mi.winning_team, mode: mi.match_mode, players, kv };
+}
+async function loadMatch(id, allowSteam) {
+  if (metaSum.has(id)) return metaSum.get(id);
+  const f = metaFail.get(id);
+  if (f && f.next > Date.now() && !allowSteam) return null;
+  try {
+    const j = await dapiRaw('/v1/matches/' + id + '/metadata' + (allowSteam ? '' : '?disable_steam=true'));
+    const s = summarize(j.match_info || j);
+    if (!s.players.length) throw new Error('пусто');
+    metaSum.set(id, s); metaFail.delete(id);
+    return s;
+  } catch (e) {
+    const n = (f ? f.n : 0) + 1;
+    metaFail.set(id, { n, next: Date.now() + Math.min(6 * 3600e3, n * 15 * 60e3) });
+    return null;
+  }
+}
+const humans = s => s.players.filter(p => p.acc).length;
+const knownIn = s => s.players.filter(p => known.has(p.acc)).length;
+function ours(s) { return pinned.has(s.id) || (s.mode === 2 && humans(s) >= 8 && knownIn(s) >= STATS_MIN_KNOWN); }
+function ourMatches() { return [...metaSum.values()].filter(ours).sort((a, b) => b.start - a.start); }
+function closeKnown() {
+  for (let i = 0; i < 4; i++) { let add = false; for (const s of metaSum.values()) if (ours(s)) for (const p of s.players) if (p.acc && !known.has(p.acc)) { known.add(p.acc); add = true; } if (!add) break; }
+}
+async function scanStats(force) {
+  if (statsBusy || (!force && Date.now() - statsAt < 8 * 60e3)) return;
+  statsBusy = true; statsAt = Date.now();
+  try {
+    for (const R of rooms.values()) { for (const p of Object.values(R.d.pool || {})) noteAcc(p.acc); for (const t of ['A', 'B']) if (R.d.cap[t]) noteAcc(R.d.cap[t].acc); }
+    const cand = new Set();
+    const since = Date.now() / 1000 - 90 * 86400;
+    for (const acc of [...known].slice(0, 150)) {
+      try {
+        const h = await dapi('/v1/players/' + acc + '/match-history', 8 * 60e3);
+        for (const m of (Array.isArray(h) ? h : (h.matches || []))) if (m.match_mode === 2 && m.start_time > since) cand.add(Number(m.match_id));
+      } catch (e) { /* пропуск */ }
+    }
+    for (const id of cand) await loadMatch(id, false);
+    closeKnown();
+    statsReady = true;
+  } finally { statsBusy = false; }
+}
+setTimeout(() => scanStats(true).catch(() => {}), 5000);
+setInterval(() => scanStats(false).catch(() => {}), 10 * 60e3).unref();
+
+async function namesFor(accs) {
+  const need = [...new Set(accs)].filter(a => a && (!pnames.has(a) || pnames.get(a).t < Date.now() - 12 * 3600e3));
+  for (let i = 0; i < need.length; i += 50) {
+    try {
+      const v = await dapi('/v1/players/steam?account_ids=' + need.slice(i, i + 50).join(','), 6 * 3600e3);
+      for (const p of (Array.isArray(v) ? v : [])) pnames.set(Number(p.account_id), { n: clean(p.personaname, 40), av: httpsUrl(p.avatarmedium) || httpsUrl(p.avatar) || '', t: Date.now() });
+    } catch (e) { /* без имён */ }
+  }
+  const o = {}; for (const a of new Set(accs)) { const x = pnames.get(a); if (x) o[a] = { n: x.n, av: x.av }; }
+  return o;
+}
+const teamOfAcc = (s, acc) => { const p = s.players.find(x => x.acc === acc); return p ? p.team : null; };
+function playerAgg(list) {
+  const t = {};
+  for (const s of list) for (const p of s.players) {
+    if (!p.acc) continue;
+    const x = t[p.acc] || (t[p.acc] = { acc: p.acc, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, mvp: 0, top3: 0, heroes: {} });
+    x.g++; if (p.team === s.win) x.w++; x.k += p.k; x.d += p.d; x.a += p.a; x.dmg += p.dmg;
+    if (p.mvp === 1) x.mvp++; if (p.mvp >= 1 && p.mvp <= 3) x.top3++;
+    x.heroes[p.hero] = (x.heroes[p.hero] || 0) + 1;
+  }
+  return t;
+}
+// очная статистика: a против b (в разных командах)
+function h2h(list, a, b) {
+  const r = { a, b, g: 0, aw: 0, bw: 0, ak: 0, bk: 0, last: null };
+  for (const s of list) {
+    const ta = teamOfAcc(s, a), tb = teamOfAcc(s, b);
+    if (ta === null || tb === null || ta === tb) continue;
+    r.g++; if (s.win === ta) r.aw++; else if (s.win === tb) r.bw++;
+    const ak = s.kv[a + '>' + b] || 0, bk = s.kv[b + '>' + a] || 0;
+    r.ak += ak; r.bk += bk;
+    if (!r.last) r.last = { id: s.id, start: s.start, ak, bk, aw: s.win === ta };
+  }
+  return r;
+}
+const slim = s => ({ id: s.id, start: s.start, dur: s.dur, win: s.win, mvp: (s.players.find(p => p.mvp === 1) || {}).acc || 0,
+  t0: s.players.filter(p => p.team === 0).map(p => p.acc), t1: s.players.filter(p => p.team === 1).map(p => p.acc) });
+
+/* ---------- Лобби через бота Deadlock API ---------- */
+const BOT_REG = { eu: 'europe', ru: 'eu_east', na: 'us_east', sa: 'south_america', as: 'singapore', oc: 'australia' };
+async function botLobby(R) {
+  const self = (process.env.RENDER_EXTERNAL_URL || process.env.PUBLIC_URL || '').replace(/\/$/, '');
+  const body = { game_mode: 'normal', server_region: BOT_REG[R.d.lobby.region] || 'europe' };
+  if (/^https:\/\//.test(self)) body.callback_url = self + '/api/dlcb/' + R.d.code;
+  const headers = { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': 'deadlock-draft/1.0' };
+  if (process.env.DEADLOCK_API_KEY) headers['X-API-KEY'] = process.env.DEADLOCK_API_KEY;
+  const r = await fetch(DAPI + '/v1/matches/custom/create', { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(60000) });
+  const txt = await r.text();
+  let j = {}; try { j = JSON.parse(txt); } catch (e) { /* не JSON */ }
+  if (!r.ok || !j.party_code) throw new Error(r.status === 429 ? 'Бот занят: лимит Deadlock API, попробуйте через несколько минут' : 'Бот не смог создать лобби (' + r.status + ')');
+  R.d.party = { id: String(j.party_id || ''), secret: String(j.callback_secret || ''), at: Date.now(), match: 0 };
+  R.d.lobby.code = clean(String(j.party_code), 24);
+  watchParty(R.d.code);
+}
+// подстраховка, если колбэк не придёт: спрашиваем номер матча по party_id
+function watchParty(code, n = 0) {
+  setTimeout(async () => {
+    const R = rooms.get(code); if (!R || !R.d.party || R.d.party.match || n > 30) return;
+    try { const j = await dapiRaw('/v1/matches/custom/' + encodeURIComponent(R.d.party.id) + '/match-id'); const id = Number(j && (j.match_id || j.matchId)); if (id) return setMatch(R, id); } catch (e) { /* ещё нет */ }
+    watchParty(code, n + 1);
+  }, 4 * 60e3);
+}
+function setMatch(R, id) {
+  if (!id || !R.d.party) return;
+  R.d.party.match = id; pinned.add(id); R.d.updatedAt = Date.now(); broadcast(R); saveSoon();
+  pollMatch(id, 0);
+}
+function pollMatch(id, n) {
+  const wait = [20, 10, 10, 15, 20, 30, 45, 60][n];
+  if (wait === undefined) return;
+  setTimeout(async () => { const s = await loadMatch(id, n >= 2); if (s) { closeKnown(); return; } pollMatch(id, n + 1); }, wait * 60e3).unref();
 }
 
 async function handle(req, res) {
@@ -623,6 +780,14 @@ async function handle(req, res) {
   if (p === '/auth/steam/return' && M === 'GET') return steamReturn(req, res, url);
 
   if (!p.startsWith('/api/')) return serveStatic(req, res, p);
+  let cb = /^\/api\/dlcb\/([A-Z0-9]{4,6})(\/settings)?$/.exec(p);
+  if (cb && M === 'POST') {
+    const R = rooms.get(cb[1]);
+    const b = await readBody(req);
+    if (!R || !R.d.party || !R.d.party.secret || req.headers['x-callback-secret'] !== R.d.party.secret) return send(res, 403, { error: 'нет' });
+    if (!cb[2]) { const id = Number(b && (b.match_id || b.matchId || (b.match && b.match.match_id))); if (id) setMatch(R, id); }
+    return send(res, 200, { ok: true });
+  }
   if (M === 'POST' && !sameOrigin(req)) return send(res, 403, { error: 'Запрос с чужого сайта' });
   const u = getUser(req, res);
 
@@ -640,6 +805,55 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
   if (p === '/api/heroes' && M === 'GET') return send(res, 200, { heroes: roster, source: rosterSource });
+  if (p === '/api/stats' && M === 'GET') {
+    scanStats(false).catch(() => {});
+    const list = ourMatches();
+    const agg = Object.values(playerAgg(list)).sort((a, b) => b.w - a.w || b.mvp - a.mvp || b.g - a.g);
+    const nm = await namesFor(agg.map(x => x.acc));
+    return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 60).map(slim), players: agg, names: nm });
+  }
+  let sm = /^\/api\/stats\/match\/(\d{6,12})$/.exec(p);
+  if (sm && M === 'GET') {
+    const id = Number(sm[1]);
+    const s = metaSum.get(id) || await loadMatch(id, false);
+    if (!s) return send(res, 404, { error: 'Матч пока не найден в Deadlock API. Данные появляются через 5–120 минут после игры' });
+    const nm = await namesFor(s.players.map(p => p.acc));
+    return send(res, 200, { match: s, ours: ours(s), names: nm });
+  }
+  if (p === '/api/stats/add' && M === 'POST') {
+    if (limited('addm:' + u.uid, 20000)) return send(res, 429, { error: 'Слишком часто, подождите немного' });
+    const b = await readBody(req);
+    const id = Number(String(b.id || '').replace(/\D/g, ''));
+    if (!(id > 100000 && id < 1e12)) return send(res, 400, { error: 'Нужен номер матча Deadlock' });
+    const s = await loadMatch(id, true);
+    if (!s) return send(res, 404, { error: 'Матч пока не найден. Попробуйте позже: данные появляются через 5–120 минут после игры' });
+    pinned.add(id); closeKnown();
+    return send(res, 200, { ok: true, id });
+  }
+  sm = /^\/api\/stats\/player\/(\d{1,10})$/.exec(p);
+  if (sm && M === 'GET') {
+    const acc = Number(sm[1]);
+    const list = ourMatches().filter(s => s.players.some(x => x.acc === acc));
+    const me = playerAgg(list)[acc] || { acc, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, mvp: 0, top3: 0, heroes: {} };
+    const opp = new Set(), mates = {};
+    for (const s of list) { const t = teamOfAcc(s, acc); for (const x of s.players) { if (!x.acc || x.acc === acc) continue; if (x.team !== t) opp.add(x.acc); else { const m = mates[x.acc] || (mates[x.acc] = { acc: x.acc, g: 0, w: 0 }); m.g++; if (s.win === t) m.w++; } } }
+    const rivals = [...opp].map(b => h2h(list, acc, b)).filter(r => r.g).sort((a, b) => (b.ak + b.bk) - (a.ak + a.bk) || b.g - a.g).slice(0, 12);
+    const mt = Object.values(mates).sort((a, b) => b.g - a.g).slice(0, 8);
+    const games = list.slice(0, 40).map(s => { const x = s.players.find(y => y.acc === acc); return { ...slim(s), me: x }; });
+    const nm = await namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]);
+    return send(res, 200, { acc, total: me, rivals, mates: mt, games, names: nm, ready: statsReady });
+  }
+  if (p === '/api/stats/h2h' && M === 'GET') {
+    const A = String(url.searchParams.get('a') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
+    const B = String(url.searchParams.get('b') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
+    const list = ourMatches();
+    const pairs = [];
+    for (const a of A) for (const b of B) { const r = h2h(list, a, b); if (r.g) pairs.push(r); }
+    pairs.sort((x, y) => (y.ak + y.bk) - (x.ak + x.bk) || y.g - x.g);
+    const top = pairs.slice(0, 6);
+    const nm = await namesFor(top.flatMap(r => [r.a, r.b]));
+    return send(res, 200, { pairs: top, names: nm });
+  }
 
   let m = /^\/api\/player\/(\d{1,10})$/.exec(p);
   if (m && M === 'GET') {
@@ -669,7 +883,7 @@ async function handle(req, res) {
     return send(res, 200, { code: R.d.code });
   }
 
-  m = /^\/api\/rooms\/([A-Z0-9]{4,6})(\/events|\/act|\/rematch)?$/.exec(p);
+  m = /^\/api\/rooms\/([A-Z0-9]{4,6})(\/events|\/act|\/rematch|\/botlobby)?$/.exec(p);
   if (m) {
     const R = rooms.get(m[1]);
     if (!R) return send(res, 404, { error: 'Комната не найдена' });
@@ -684,6 +898,16 @@ async function handle(req, res) {
       const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* закрыт */ } }, 25000);
       req.on('close', () => { clearInterval(hb); R.clients.delete(client); seenNow(R, u.uid); if (rooms.has(R.d.code)) broadcast(R); });
       return;
+    }
+    if (m[2] === '/botlobby' && M === 'POST') {
+      const isCapU = ['A', 'B'].some(t => R.d.cap[t] && R.d.cap[t].uid === u.uid);
+      if (R.d.host !== u.uid && !isCapU) return send(res, 403, { error: 'Лобби через бота создаёт хост или капитан' });
+      if (R.d.status !== 'done') return send(res, 400, { error: 'Сначала закончите драфт' });
+      if (R.d.party && Date.now() - R.d.party.at < 14 * 60e3) return send(res, 400, { error: 'Лобби уже создано, код: ' + R.d.lobby.code });
+      if (limited('bot:' + R.d.code, 60000)) return send(res, 429, { error: 'Подождите минуту' });
+      try { await botLobby(R); } catch (e) { return send(res, 502, { error: e.message }); }
+      R.d.updatedAt = Date.now(); broadcast(R); saveSoon();
+      return send(res, 200, { ok: true, code: R.d.lobby.code });
     }
     if (m[2] === '/act' && M === 'POST') {
       if (limited('act:' + u.uid, 150)) return send(res, 429, { error: 'Слишком быстро' });
