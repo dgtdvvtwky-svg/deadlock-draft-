@@ -119,6 +119,33 @@ const RANK_FROM = { 101236355: 1353763054 }; // LaDushh ← catcat96
 const RANK_ALL_FROM = 1353763054; // всем показывается ранг catcat96 (0 — у каждого свой)
 // Всем показывается один ранг с иконкой Eternus 6 (пустое имя — обычные ранги)
 const RANK_FIXED_NAME = 'Panternus 6';
+// Настоящий ранг для Immortal Draft (на экране у всех остаётся общий): число tier*10+sub, 0 — нет ранга
+async function realRankScore(acc) {
+  if (!acc) return 0;
+  try {
+    const v = await Promise.race([dapi('/v1/players/' + acc + '/rank', 900e3), new Promise((_, rj) => setTimeout(() => rj(new Error('timeout')), 6000))]);
+    const o = Array.isArray(v) ? v[0] : v;
+    if (!o || typeof o !== 'object') return 0;
+    const badge = [o.badge, o.ranked_badge, o.ranked_display_badge, o.rank_badge].find(x => x != null && Number.isFinite(Number(x)) && Number(x) > 0);
+    if (badge != null) return Number(badge);
+    if (o.tier != null || o.subrank != null) return num(o.rank ?? o.tier) * 10 + num(o.subrank ?? o.sub_rank);
+    return Number(o.rank) > 11 ? Number(o.rank) : 0;
+  } catch (e) { return 0; }
+}
+// Immortal Draft: капитанами становятся два готовых игрока с самым высоким настоящим рангом
+async function immCaptains(R) {
+  const d = R.d;
+  const rs = reserveSet(d);
+  const cand = Object.values(d.pool || {}).filter(p => p.ready && !rs.has(p.uid));
+  if (cand.length < 3) return 'Нужно хотя бы 3 готовых игрока';
+  const sc = await Promise.all(cand.map(p => realRankScore(p.acc)));
+  if (d.status !== 'gather') return 'Выбор игроков уже идёт';
+  const order = cand.map((p, i) => ({ p, s: sc[i], r: Math.random() })).sort((a, b) => b.s - a.s || a.r - b.r);
+  d.cap.A = { uid: order[0].p.uid, nick: order[0].p.nick, avatar: order[0].p.avatar, acc: order[0].p.acc || null };
+  d.cap.B = { uid: order[1].p.uid, nick: order[1].p.nick, avatar: order[1].p.avatar, acc: order[1].p.acc || null };
+  d.immAt = Date.now();
+  return null;
+}
 async function playerInfo(acc) {
   const out = { accountId: acc, name: '', avatar: '', rank: null, heroes: {}, matches: 0, wins: 0, statlocker: STATLOCKER.replace('{id}', String(acc)), ok: false };
   const [steam, rank, hs] = await Promise.allSettled([
@@ -296,7 +323,7 @@ function makeRoom(o) {
     code, createdAt: Date.now(), updatedAt: Date.now(), host: o.host.uid, hostNick: clean(o.host.nick, 24),
     seq: o.seq, timer: o.timer, names: o.names, cap: o.cap || { A: null, B: null }, status: o.pd ? 'gather' : 'wait', flip: !!o.flip,
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
-    pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] },
+    pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] }, imm: !!(o.pd && o.imm),
     startAt: o.startAt || 0, mainSize: o.pd && o.startAt ? 12 : 0,
   };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
@@ -376,6 +403,7 @@ function act(R, u, b) {
     case 'claim': {
       if (d.status === 'done') return 'Драфт уже завершён';
       if (!u.nick) return 'Сначала укажите ник';
+      if (d.imm && d.status === 'gather') return 'В Immortal Draft капитанов назначает сайт: два самых высоких ранга среди готовых';
       if (d.cap[t] && d.cap[t].uid !== u.uid) return 'Место уже занято';
       const o = t === 'A' ? 'B' : 'A';
       if (pdOn(d) && d.pd.picks.some(p => p.uid === u.uid && p.t !== t)) return 'Вас выбрали в другую команду';
@@ -390,6 +418,7 @@ function act(R, u, b) {
     case 'start':
       if (!isHost) return 'Драфт запускает хост';
       if (d.status !== 'wait' && d.status !== 'gather') return 'Драфт уже идёт';
+      if (d.imm && d.status === 'gather') return 'В Immortal Draft сначала выбор игроков';
       d.status = 'draft'; d.turnAt = Date.now(); return null;
     case 'coin':
       if (!isHost || d.status !== (pdOn(d) ? 'gather' : 'wait')) return 'Монетку бросает хост до старта';
@@ -538,7 +567,7 @@ function altRoom(R) {
   const d = R.d;
   if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
   const n = (d.gameNo || 1) + 1;
-  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, startAt: d.startAt });
+  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt });
   R2.d.gameNo = n; R2.d.parent = d.code; d.alt = R2.d.code;
   return R2;
 }
@@ -879,7 +908,7 @@ async function handle(req, res) {
 
   if (p === '/api/rooms' && M === 'GET') {
     const list = [...rooms.values()].sort((a, b) => b.d.createdAt - a.d.createdAt).slice(0, 20)
-      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: R.d.hostNick, viewers: viewers(R).length }));
+      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm }));
     return send(res, 200, { rooms: list });
   }
   if (p === '/api/rooms' && M === 'POST') {
@@ -893,7 +922,7 @@ async function handle(req, res) {
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
     const sa = Number(b.startAt) || 0;
     if (sa && (sa < Date.now() - 60e3 || sa > Date.now() + 7 * 24 * 3600e3)) return send(res, 400, { error: 'Время начала: от текущего момента до 7 дней вперёд' });
-    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, startAt: sa > Date.now() ? sa : 0 });
+    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, imm: !!b.imm, startAt: sa > Date.now() ? sa : 0 });
     saveSoon();
     return send(res, 200, { code: R.d.code });
   }
@@ -946,6 +975,14 @@ async function handle(req, res) {
           return send(res, 200, { ok: true, moved: T.d.code });
         }
       }
+      if (b.type === 'pstart' && R.d.imm && R.d.status === 'gather') {
+        if (R.d.host !== u.uid) return send(res, 400, { error: 'Выбор игроков запускает хост' });
+        if (R.immBusy) return send(res, 429, { error: 'Уже назначаем капитанов' });
+        R.immBusy = true;
+        let e0;
+        try { e0 = await immCaptains(R); } finally { R.immBusy = false; }
+        if (e0) return send(res, 400, { error: e0 });
+      }
       const err = act(R, u, b);
       if (err) return send(res, 400, { error: err });
       broadcast(R);
@@ -957,7 +994,7 @@ async function handle(req, res) {
       if (d.next && rooms.has(d.next)) return send(res, 200, { code: d.next });
       const pool = {};
       for (const [k, p] of Object.entries(d.pool || {})) pool[k] = { ...p, ready: false };
-      const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, pool });
+      const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, imm: d.imm, pool });
       d.next = N.d.code;
       broadcast(R);
       return send(res, 200, { code: N.d.code });
