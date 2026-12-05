@@ -310,7 +310,7 @@ background:radial-gradient(120% 85% at 50% 115%,color-mix(in srgb,var(--c) 70%,t
  .rooms{grid-area:r;margin-top:10px}
  .steps{margin-top:36px;gap:10px}.step{padding:16px;gap:10px;flex-direction:column}.step b{font-size:24px}
 }
-@media(max-width:640px){.prow{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"pc act" "rk st"}.pst{justify-content:flex-end}}
+@media(max-width:640px){.prow{grid-template-columns:minmax(110px,1fr) minmax(0,auto);grid-template-areas:"pc act" "rk st"}.pst{justify-content:flex-end}}
 @media(max-width:600px){
  body>.bar{gap:8px 12px;padding-top:10px;padding-bottom:10px}
  .logo svg{width:30px;height:30px}.lw b{font-size:17px}.lw small{font-size:9px;letter-spacing:.16em}
@@ -353,3 +353,22 @@ background:radial-gradient(120% 85% at 50% 115%,color-mix(in srgb,var(--c) 70%,t
 .rcbar .rcs.low{color:var(--ban)}
 .rcbar .mu.sm{flex:1 1 100%}
 .wtc{color:var(--accent);font-weight:600}
+/* отдельная страница регистрации */
+.regpage{max-width:960px;margin:0 auto;display:grid;gap:18px;padding:24px}
+.reghead{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:flex-end;justify-content:space-between}
+.reghead h1{font:600 clamp(26px,3.4vw,38px)/1.1 var(--serif);color:var(--gold-2);margin:6px 0 8px}
+.regmeta{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--mu)}
+.regmeta b{color:var(--ink,#EDE6D6)}
+.regme{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.regok{color:var(--ok);font-weight:600}
+.reghost{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:center;justify-content:space-between;padding:14px 16px;border-radius:12px;background:var(--accent-soft);box-shadow:inset 0 0 0 1px rgba(217,178,106,.28)}
+.reghost>div:first-child{flex:1 1 320px}
+.rglist{display:grid}
+.rgsep{font:500 12px var(--sans);letter-spacing:.2em;text-transform:uppercase;color:var(--accent);padding:14px 2px 6px}
+.rgrow{display:grid;grid-template-columns:28px auto minmax(0,1.3fr) minmax(0,1fr) minmax(0,1.2fr) auto;gap:6px 12px;align-items:center;padding:9px 2px;border-bottom:1px solid var(--line)}
+.rgrow>*{grid-area:auto;min-width:0}
+.rgrow .pst{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.rgn{color:var(--mu);font-variant-numeric:tabular-nums;text-align:right}
+.rgnm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:640px){.regpage{padding:18px 14px}.rgrow{grid-template-columns:22px auto minmax(0,1fr) auto}.rgrow .pst{display:none}.rgrow .prk{grid-column:3/5;grid-row:2}.regme .big{width:100%}}
+.pact{flex-wrap:wrap;justify-content:flex-end;text-align:right}
