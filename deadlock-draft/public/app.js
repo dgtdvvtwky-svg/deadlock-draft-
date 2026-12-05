@@ -146,16 +146,16 @@ async function cardBlob() {
   try { await document.fonts.ready; } catch (e) { /* шрифты по умолчанию */ }
   const W = 1200, HH = 675, c = document.createElement('canvas'); c.width = W; c.height = HH;
   const x = c.getContext('2d'), A = acts(), L = lob();
-  x.fillStyle = '#121816'; x.fillRect(0, 0, W, HH);
+  x.fillStyle = '#0E1513'; x.fillRect(0, 0, W, HH);
   const bg = await loadImg('/art/city-1920.webp');
   if (bg) { x.globalAlpha = 0.38; x.drawImage(bg, 0, (bg.height - bg.width * HH / W) / 2, bg.width, bg.width * HH / W, 0, 0, W, HH); x.globalAlpha = 1; }
-  const g = x.createLinearGradient(0, 0, 0, HH); g.addColorStop(0, 'rgba(18,24,22,.55)'); g.addColorStop(1, 'rgba(14,19,17,.92)'); x.fillStyle = g; x.fillRect(0, 0, W, HH);
+  const g = x.createLinearGradient(0, 0, 0, HH); g.addColorStop(0, 'rgba(14,21,19,.55)'); g.addColorStop(1, 'rgba(14,19,17,.92)'); x.fillStyle = g; x.fillRect(0, 0, W, HH);
   x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '600 44px "Playfair Display", Georgia, serif'; x.fillText('THE CROSSROADS', W / 2, 70);
   x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
   const heroImgs = {};
   await Promise.all(A.filter(a => a.h).map(async a => { heroImgs[a.h] = await loadImg(prox(HM[a.h].img)); }));
   const col = (t, X) => {
-    const tcol = t === 'A' ? '#E9A95B' : '#7DB8D8', P = A.filter(a => a.t === t && a.s === 'p' && a.h), Bn = A.filter(a => a.t === t && a.s === 'b' && a.h);
+    const tcol = t === 'A' ? '#E05C6E' : '#45C2A8', P = A.filter(a => a.t === t && a.s === 'p' && a.h), Bn = A.filter(a => a.t === t && a.s === 'b' && a.h);
     x.textAlign = 'left'; x.fillStyle = tcol; x.font = '600 30px "Playfair Display", Georgia, serif'; x.fillText(fit(x, tname(t), 500), X, 160);
     P.slice(0, 7).forEach((a, i) => {
       const Y = 180 + i * 62, h = HM[a.h], s = L.slots && L.slots[t + i];
@@ -171,8 +171,8 @@ async function cardBlob() {
     x.fillText(fit(x, 'Баны: ' + (Bn.length ? Bn.map(a => HM[a.h].name).join(', ') : 'нет'), 500), X, 180 + Math.max(P.length, 1) * 62 + 24);
   };
   col('A', 70); col('B', 630);
-  x.fillStyle = '#FF6B4A'; x.beginPath(); x.arc(W / 2, 360, 22, 0, Math.PI * 2); x.fill();
-  x.fillStyle = '#1E0F0A'; x.font = '700 16px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
+  x.fillStyle = '#D9B26A'; x.beginPath(); x.arc(W / 2, 360, 22, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#21180A'; x.font = '700 16px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
   x.fillStyle = '#7f8174'; x.font = '500 14px Inter, system-ui, sans-serif'; x.fillText('deadlock-draft.onrender.com', W / 2, HH - 24);
   return new Promise(r => c.toBlob(b => r(b), 'image/png'));
 }
