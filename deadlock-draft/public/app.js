@@ -27,6 +27,8 @@ let view = 'home', code = null, room = null, es = null, offset = 0, sel = null, 
 let listT = null, delArm = 0, pending = false, lastStepSeen = -1, lastPSeen = -1;
 let hSeq = PRE.alt[1].split(' '), hPre = 'alt';
 const stats = {};
+let META = null, metaAsked = false, lastAlert = '', titleT = null, AC = null, hoverSent = null;
+let muted = (() => { try { return localStorage.getItem('mute') === '1'; } catch (e) { return false; } })();
 
 const toastEl = $('toast'); let toastT;
 function toast(m) { toastEl.textContent = m; toastEl.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.remove('on'), 3000); }
@@ -61,6 +63,139 @@ function loadStats(acc) {
 }
 const sd = acc => (acc && stats[acc] && stats[acc].data) || null;
 function rankHTML(acc) { const d = sd(acc); if (!d || !d.rank) return ''; return `<span class="rk">${safeUrl(d.rank.img) ? `<img src="${esc(d.rank.img)}" alt="">` : ''}${esc(d.rank.name)}</span>`; }
+/* ---------- мета героев и подсказки ---------- */
+function loadMeta() { if (metaAsked) return; metaAsked = true; api('/api/meta').then(j => { if (j && j.ok) { META = j; if (view === 'room') render(); } else metaAsked = false; }); }
+const hName = id => { const h = H.find(x => x.heroId === Number(id)); return h ? h.name : '?'; };
+const hidOf = k => (HM[k] && HM[k].heroId) || 0;
+const teamHeroIds = (t, s) => acts().filter(a => a.t === t && a.s === s && a.h).map(a => hidOf(a.h)).filter(Boolean);
+// Кто из команды и сколько играл на каждом герое (heroId → [{nick, m, w}])
+function teamPool(t) {
+  const out = {};
+  for (const uid of teamUids(t)) {
+    const p = pcard(uid); if (!p || !p.acc) continue;
+    loadStats(p.acc);
+    const d = sd(p.acc); if (!d || !d.heroes) continue;
+    for (const [hid, st] of Object.entries(d.heroes)) if (st && st.m >= 5) (out[hid] = out[hid] || []).push({ nick: p.nick, m: st.m, w: st.w });
+  }
+  for (const k in out) out[k].sort((a, b) => b.m - a.m);
+  return out;
+}
+const sgn = v => (v > 0 ? '+' : '') + v.toFixed(1);
+function suggest(t, kind) {
+  if (!META || !META.ok) return [];
+  const o = t === 'A' ? 'B' : 'A', tk = taken(), ours = teamHeroIds(t, 'p'), theirs = teamHeroIds(o, 'p');
+  const pool = teamPool(kind === 'p' ? t : o), res = [];
+  for (const h of H) {
+    if (tk.has(h.id) || !h.heroId || !META.wr[h.heroId]) continue;
+    const id = h.heroId, w = META.wr[id].wr, why = [];
+    let sc = (w - 50) * 0.6;
+    const C = META.ctr[id] || {}, S = META.syn[id] || {};
+    if (kind === 'p') {
+      for (const e of theirs) if (C[e] != null) { sc += C[e]; if (C[e] >= 1.5) why.push(sgn(C[e]) + '% против ' + hName(e)); }
+      for (const a of ours) if (S[a] != null) { sc += S[a] * 0.8; if (S[a] >= 1.5) why.push(sgn(S[a]) + '% с ' + hName(a)); }
+    } else {
+      for (const a of ours) if (C[a] != null) { sc += C[a]; if (C[a] >= 1.5) why.push('опасен для ' + hName(a)); }
+      for (const e of theirs) if (S[e] != null) { sc += S[e] * 0.8; if (S[e] >= 1.5) why.push('связка с ' + hName(e)); }
+    }
+    const pl = pool[id] && pool[id][0];
+    if (pl) { sc += Math.min(3, pl.m / 20) * (pl.w / pl.m >= 0.5 ? 1 : 0.4); if (pl.m >= 10) why.push((kind === 'p' ? '' : 'у соперника ') + pl.nick + ': ' + pl.m + ' игр'); }
+    if (!why.length) why.push('винрейт ' + w + '%');
+    res.push({ h, sc, why });
+  }
+  return res.sort((a, b) => b.sc - a.sc).slice(0, 5);
+}
+function suggestHTML() {
+  if (!room || room.status !== 'draft') return '';
+  const c = curStep(); if (!c) return '';
+  if (!META) return '<div class="sugg"><span class="lbl">Подсказки</span><span class="mu sm">Загружаем статистику героев…</span></div>';
+  const list = suggest(c[1], c[0]); if (!list.length) return '';
+  return `<div class="sugg"><span class="lbl">Подсказка для ${esc(tname(c[1]))}: ${c[0] === 'p' ? 'кого взять' : 'кого забанить'}</span>
+   <div class="sgl">${list.map(x => `<button class="sg${sel === x.h.id ? ' on' : ''}" data-sg="${esc(x.h.id)}" title="${esc(x.h.name)}: ${esc(x.why.join(', '))}">${em(x.h, 'xs')}<span><b>${esc(x.h.name)}</b><small>${esc(x.why.slice(0, 2).join(' · '))}</small></span></button>`).join('')}</div>
+   <span class="mu sm">По матчам Deadlock за ${Number(META.days) || 21} дней (ранг от Oracle) и играм вашей команды на героях.</span></div>`;
+}
+/* ---------- «ваш ход»: звук, вибрация, мигающая вкладка ---------- */
+function beep() {
+  try {
+    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    const t = AC.currentTime;
+    [[0, 660], [0.16, 880]].forEach(([d, f]) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t + d); g.gain.exponentialRampToValueAtTime(0.2, t + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.24); o.connect(g); g.connect(AC.destination); o.start(t + d); o.stop(t + d + 0.26); });
+  } catch (e) { /* без звука */ }
+}
+const baseTitle = document.title;
+function stopFlash() { clearInterval(titleT); titleT = null; document.title = baseTitle; }
+function startFlash() { if (titleT) return; let on = false; titleT = setInterval(() => { on = !on; document.title = on ? '● Ваш ход!' : baseTitle; }, 900); }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) stopFlash(); });
+document.addEventListener('pointerdown', () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { /* нет звука */ } }, { once: true });
+function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().length; if (room.status === 'pdraft' && canPick()) return 'p' + ppicks().length; return ''; }
+function turnAlert() {
+  const k = myTurnKey();
+  if (!k) { lastAlert = ''; stopFlash(); return; }
+  if (k === lastAlert) return;
+  lastAlert = k;
+  if (!muted) beep();
+  try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* нет вибрации */ }
+  if (document.hidden) startFlash();
+}
+function sendHover(h) { if (!canAct() || h === hoverSent) return; hoverSent = h; api('/api/rooms/' + code + '/act', { type: 'hover', hero: h }); }
+/* ---------- картинка для Discord ---------- */
+const prox = u => (safeUrl(u) ? '/api/img?u=' + encodeURIComponent(u) : '');
+function loadImg(src) { return new Promise(r => { if (!src) return r(null); const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = src; }); }
+function rrect(x, X, Y, W, Hh, R) { x.beginPath(); x.moveTo(X + R, Y); x.arcTo(X + W, Y, X + W, Y + Hh, R); x.arcTo(X + W, Y + Hh, X, Y + Hh, R); x.arcTo(X, Y + Hh, X, Y, R); x.arcTo(X, Y, X + W, Y, R); x.closePath(); }
+function fit(x, t, w) { t = String(t || ''); if (x.measureText(t).width <= w) return t; while (t.length > 1 && x.measureText(t + '…').width > w) t = t.slice(0, -1); return t + '…'; }
+async function cardBlob() {
+  try { await document.fonts.ready; } catch (e) { /* шрифты по умолчанию */ }
+  const W = 1200, HH = 675, c = document.createElement('canvas'); c.width = W; c.height = HH;
+  const x = c.getContext('2d'), A = acts(), L = lob();
+  x.fillStyle = '#121816'; x.fillRect(0, 0, W, HH);
+  const bg = await loadImg('/art/city-1920.webp');
+  if (bg) { x.globalAlpha = 0.38; x.drawImage(bg, 0, (bg.height - bg.width * HH / W) / 2, bg.width, bg.width * HH / W, 0, 0, W, HH); x.globalAlpha = 1; }
+  const g = x.createLinearGradient(0, 0, 0, HH); g.addColorStop(0, 'rgba(18,24,22,.55)'); g.addColorStop(1, 'rgba(14,19,17,.92)'); x.fillStyle = g; x.fillRect(0, 0, W, HH);
+  x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '600 44px "Playfair Display", Georgia, serif'; x.fillText('THE CROSSROADS', W / 2, 70);
+  x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
+  const heroImgs = {};
+  await Promise.all(A.filter(a => a.h).map(async a => { heroImgs[a.h] = await loadImg(prox(HM[a.h].img)); }));
+  const col = (t, X) => {
+    const tcol = t === 'A' ? '#E9A95B' : '#7DB8D8', P = A.filter(a => a.t === t && a.s === 'p' && a.h), Bn = A.filter(a => a.t === t && a.s === 'b' && a.h);
+    x.textAlign = 'left'; x.fillStyle = tcol; x.font = '600 30px "Playfair Display", Georgia, serif'; x.fillText(fit(x, tname(t), 500), X, 160);
+    P.slice(0, 7).forEach((a, i) => {
+      const Y = 180 + i * 62, h = HM[a.h], s = L.slots && L.slots[t + i];
+      x.fillStyle = 'rgba(255,255,255,.05)'; rrect(x, X, Y, 500, 54, 12); x.fill();
+      const im = heroImgs[a.h];
+      x.save(); rrect(x, X + 6, Y + 5, 44, 44, 9); x.clip(); x.fillStyle = '#26302c'; x.fillRect(X + 6, Y + 5, 44, 44);
+      if (im) { const sw = Math.min(im.width, im.height); x.drawImage(im, (im.width - sw) / 2, 0, sw, sw, X + 6, Y + 5, 44, 44); }
+      x.restore();
+      x.fillStyle = '#EDE6D6'; x.font = '600 20px Inter, system-ui, sans-serif'; x.fillText(fit(x, h.name, 220), X + 64, Y + 34);
+      x.fillStyle = '#A9AA99'; x.font = '500 17px Inter, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(fit(x, s && s.nick ? s.nick : '', 200), X + 488, Y + 34); x.textAlign = 'left';
+    });
+    x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif';
+    x.fillText(fit(x, 'Баны: ' + (Bn.length ? Bn.map(a => HM[a.h].name).join(', ') : 'нет'), 500), X, 180 + Math.max(P.length, 1) * 62 + 24);
+  };
+  col('A', 70); col('B', 630);
+  x.fillStyle = '#FF6B4A'; x.beginPath(); x.arc(W / 2, 360, 22, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#1E0F0A'; x.font = '700 16px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
+  x.fillStyle = '#7f8174'; x.font = '500 14px Inter, system-ui, sans-serif'; x.fillText('deadlock-draft.onrender.com', W / 2, HH - 24);
+  return new Promise(r => c.toBlob(b => r(b), 'image/png'));
+}
+async function shareCard(btn) {
+  btn.disabled = true;
+  const name = 'crossroads-' + code + '.png';
+  const blobP = cardBlob().catch(() => null);
+  const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+  // На компьютере сразу кладём картинку в буфер: промис передаётся в ClipboardItem, пока действует клик
+  if (!touch && window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP.then(b => b || Promise.reject(new Error('no blob'))) })]);
+      btn.disabled = false; toast('Картинка скопирована: вставьте её в Discord (Ctrl+V)'); return;
+    } catch (e) { /* скачаем файл */ }
+  }
+  const blob = await blobP;
+  btn.disabled = false;
+  if (!blob) { toast('Не получилось собрать картинку'); return; }
+  const f = new File([blob], name, { type: 'image/png' });
+  try { if (touch && navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'THE CROSSROADS' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Картинка скачана: отправьте её в Discord');
+}
 function heroStat(acc, h) { const d = sd(acc); if (!d || !h || !h.heroId) return null; const s = d.heroes && d.heroes[h.heroId]; return s && s.m ? s : null; }
 
 /* ---------- шапка ---------- */
@@ -253,14 +388,16 @@ const teamUids = t => [capOf(t) && capOf(t).uid, ...ppicks().filter(p => p.t ===
 const teamOf = uid => ['A', 'B'].find(t => teamUids(t).includes(uid)) || null;
 const pcur = () => (room && room.status === 'pdraft' ? pseq()[ppicks().length] : null);
 function canPick() { const t = pcur(); if (!t) return false; const cp = capOf(t); return cp ? cp.uid === me.uid : isHost(); }
+const myTeamT = () => (isCap('A') ? 'A' : isCap('B') ? 'B' : teamOf(me.uid));
 const pcard = uid => poolL().find(p => p.uid === uid) || ['A', 'B'].map(capOf).find(c => c && c.uid === uid) || null;
 const myP = () => poolL().find(p => p.uid === me.uid) || null;
 const pdPhase = () => room && (room.status === 'gather' || room.status === 'pdraft');
 const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); if (j.error) toast(j.error); else if (j.moved && /^[A-Z0-9]{4,6}$/.test(j.moved)) { toast('Здесь уже 12 игроков: вы записаны во вторую игру #' + j.moved); go('/r/' + j.moved); } return j; };
 
 function shell() {
+  loadMeta();
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
-   <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><div class="viewers" id="viewers"></div></div>
+   <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -269,6 +406,7 @@ function shell() {
      <div class="turn" id="turn"></div>
      <div class="track" id="track"></div>
      <div id="heroC" class="mid">
+      <div id="sugg"></div>
       <div class="filters"><input id="q" type="search" placeholder="Поиск героя" aria-label="Поиск героя"><div class="chips" id="rch"></div></div>
       <div class="grid" id="grid"></div>
       <span class="mu sm" id="gridnote"></span>
@@ -281,7 +419,7 @@ function shell() {
    <section class="team B" id="tB"></section>
   </div>`;
   const used = new Set(H.map(h => h.role));
-  $('rch').innerHTML = [['all', 'Все'], ...Object.entries(ROLES).filter(([k]) => used.has(k)).map(([k, v]) => [k, v[0]])].map(([k, v]) => `<button class="chip${k === roleF ? ' on' : ''}" data-a="role" data-r="${k}">${v}</button>`).join('');
+  $('rch').innerHTML = [['all', 'Все'], ['pool', 'Пул команды'], ...Object.entries(ROLES).filter(([k]) => used.has(k)).map(([k, v]) => [k, v[0]])].map(([k, v]) => `<button class="chip${k === roleF ? ' on' : ''}" data-a="role" data-r="${k}">${v}</button>`).join('');
   $('q').value = q;
 }
 function connect() {
@@ -358,19 +496,25 @@ function turnHTML() {
      ${isHost() ? `<div class="btns">${pdOn() ? '' : '<button data-a="coin">Монетка: кто первый</button>'}<button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}`;
   }
   const c = curStep(); if (!c) return '';
-  const t = c[1], n = acts().length + 1;
-  return `<div class="wh"><span class="mu sm">Ход ${n} из ${eseq().length}${canAct() ? ' · ваш ход' : ''}</span><span class="big" style="color:${tc(t)}">${esc(tname(t))} ${c[0] === 'b' ? 'банит' : 'выбирает'}</span></div>
+  const t = c[1], n = acts().length + 1, hv = room.hover && room.hover.step === acts().length && HM[room.hover.h] && !canAct() ? HM[room.hover.h] : null;
+  return `<div class="wh"><span class="mu sm">Ход ${n} из ${eseq().length}${canAct() ? ' · ваш ход' : ''}</span><span class="big" style="color:${tc(t)}">${esc(tname(t))} ${c[0] === 'b' ? 'банит' : 'выбирает'}</span>${hv ? `<span class="hvl">Присматривается: ${em(hv, 'xs')}<b>${esc(hv.name)}</b></span>` : ''}</div>
    ${room.timer ? `<div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="var(--ln)" stroke-width="5"/><circle id="tring" cx="32" cy="32" r="27" fill="none" stroke="${tc(t)}" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.6"/></svg><span id="tsec"></span></div>` : ''}`;
 }
 function gridHTML() {
-  const tk = taken(), able = canAct(), qq = q.trim().toLowerCase();
-  const list = H.filter(h => (roleF === 'all' || h.role === roleF) && (!qq || h.name.toLowerCase().includes(qq)));
-  if (!list.length) return '<span class="mu">Никого не нашли.</span>';
+  const tk = taken(), able = canAct(), qq = q.trim().toLowerCase(), c = curStep();
+  const pt = c ? c[1] : (myTeamT() || 'A'), pool = teamPool(pt);
+  const hv = room && room.hover && room.hover.step === acts().length ? room.hover : null;
+  const list = H.filter(h => (roleF === 'all' || (roleF === 'pool' ? pool[h.heroId] : h.role === roleF)) && (!qq || h.name.toLowerCase().includes(qq)));
+  if (!list.length) return `<span class="mu">${roleF === 'pool' ? 'Пока нет данных: у игроков команды меньше 5 игр на героях или статистика ещё грузится.' : 'Никого не нашли.'}</span>`;
   return list.map(h => {
     const a = tk.get(h.id);
-    const cls = a ? (a.s === 'b' ? 'ban' : 'p' + a.t) : (sel === h.id ? 'sel' : '');
+    const isHv = !a && hv && hv.h === h.id && !able;
+    const cls = a ? (a.s === 'b' ? 'ban' : 'p' + a.t) : (sel === h.id ? 'sel' : isHv ? 'hov' : '');
     const s = able && !a ? heroStat(me.acc, h) : null;
-    return `<button class="tile ${cls}" data-h="${esc(h.id)}" ${a ? 'disabled' : ''} title="${esc(h.name)} · ${(ROLES[h.role] || ROLES.new)[0]}${a ? (a.s === 'b' ? ' · забанен' : ' · выбран') : ''}">${em(h)}<span class="nm">${esc(h.name)}</span>${s ? `<span class="hs">${s.m} игр · ${pct(s.w, s.m)}%</span>` : ''}</button>`;
+    const pl = !a && pool[h.heroId] ? pool[h.heroId][0] : null;
+    const w = META && META.wr && h.heroId && META.wr[h.heroId] ? META.wr[h.heroId].wr : null;
+    const line = pl ? `<span class="pool">★ ${esc(pl.nick)} · ${pl.m}</span>` : s ? `<span class="hs">${s.m} игр · ${pct(s.w, s.m)}%</span>` : '';
+    return `<button class="tile ${cls}" data-h="${esc(h.id)}" ${a ? 'disabled' : ''}${isHv ? ` style="--tc:${tc(hv.t)}"` : ''} title="${esc(h.name)} · ${(ROLES[h.role] || ROLES.new)[0]}${w != null ? ' · винрейт ' + w + '%' : ''}${pl ? ' · ' + esc(pool[h.heroId].map(x => x.nick + ': ' + x.m + ' игр, ' + pct(x.w, x.m) + '%').join('; ')) : ''}${a ? (a.s === 'b' ? ' · забанен' : ' · выбран') : ''}">${em(h)}${w != null && !a ? `<span class="wrb ${w >= 52 ? 'up' : w <= 48 ? 'dn' : ''}">${Math.round(w)}%</span>` : ''}<span class="nm">${esc(h.name)}</span>${line}</button>`;
   }).join('');
 }
 function actHTML() {
@@ -430,7 +574,7 @@ function lobbyHTML() {
    ${room.party && room.party.match ? `<div class="note"><span>Матч начался: #${Number(room.party.match)}. Статистика появится через 5–120 минут после игры.</span><a class="btn small" href="/m/${Number(room.party.match)}" data-link>Статистика матча</a></div>` : ''}
    <div class="rosters">${ros('A')}${ros('B')}</div>
    ${rivalHTML()}
-   <div class="btns"><button class="pri" data-a="copylobby">Скопировать для Discord</button>${isHost() ? '<button data-a="rematch">Реванш (первой ходит другая команда)</button><button class="ghost" data-a="undo">Отменить последний пик</button>' : ''}<a class="btn ghost" href="/" data-link>Новый драфт</a></div></div>`;
+   <div class="btns"><button class="pri" data-a="copylobby">Скопировать для Discord</button><button data-a="card">Картинка для Discord</button>${isHost() ? '<button data-a="rematch">Реванш (первой ходит другая команда)</button><button class="ghost" data-a="undo">Отменить последний пик</button>' : ''}<a class="btn ghost" href="/" data-link>Новый драфт</a></div></div>`;
 }
 
 function pchips() {
@@ -489,6 +633,7 @@ function render() {
   B.hidden = false;
   $('rstat').textContent = ST[room.status] || '';
   if ($('rimm')) $('rimm').hidden = !room.imm;
+  turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">в комнате: ${vs.length}</span>`;
   $('tA').innerHTML = teamHTML('A'); $('tB').innerHTML = teamHTML('B');
@@ -508,13 +653,14 @@ function render() {
     return;
   }
   const step = acts().length;
-  if (step !== lastStepSeen) { if (sel && taken().has(sel)) sel = null; if (lastStepSeen >= 0 && room.lastAuto === step - 1) toast('Время вышло: ход сделан автоматически'); lastStepSeen = step; }
+  if (step !== lastStepSeen) { hoverSent = null; if (sel && taken().has(sel)) sel = null; if (lastStepSeen >= 0 && room.lastAuto === step - 1) toast('Время вышло: ход сделан автоматически'); lastStepSeen = step; }
   if (!canAct()) sel = null;
   $('turn').innerHTML = turnHTML();
   $('track').innerHTML = chips(eseq(), acts(), acts().length);
   $('grid').innerHTML = gridHTML();
+  $('sugg').innerHTML = suggestHTML();
   $('act').innerHTML = actHTML();
-  $('gridnote').textContent = `Роли условные, только для фильтра. Героев: ${H.length}. Двойной клик по герою сразу подтверждает ход.${me.steam && canAct() ? ' Под героями ваша статистика из Deadlock API.' : ''}`;
+  $('gridnote').textContent = `Роли условные, только для фильтра. Героев: ${H.length}. Двойной клик по герою сразу подтверждает ход. Процент в углу — винрейт героя в обычных матчах, ★ — кто из команды на нём играет.${me.steam && canAct() ? ' Под героями ваша статистика из Deadlock API.' : ''}`;
   paintTimer();
 }
 function paintTimer() {
@@ -561,7 +707,14 @@ document.addEventListener('click', async e => {
     if (!canAct()) { toast('Сейчас не ваш ход'); return; }
     sel = tile.dataset.h;
     document.querySelectorAll('.tile.sel').forEach(x => x.classList.remove('sel'));
-    tile.classList.add('sel'); $('act').innerHTML = actHTML(); return;
+    tile.classList.add('sel'); $('act').innerHTML = actHTML(); $('sugg').innerHTML = suggestHTML(); sendHover(sel); return;
+  }
+  const sgb = e.target.closest('[data-sg]');
+  if (sgb) {
+    if (!canAct()) { toast('Сейчас не ваш ход'); return; }
+    sel = sgb.dataset.sg; $('grid').innerHTML = gridHTML(); $('sugg').innerHTML = suggestHTML(); $('act').innerHTML = actHTML(); sendHover(sel);
+    const t = document.querySelector('.tile.sel'); if (t) t.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    return;
   }
   const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
   const a = b.dataset.a, t = b.dataset.t;
@@ -601,6 +754,8 @@ document.addEventListener('click', async e => {
   else if (a === 'slot') { if (b.dataset.m === 'me' && !(await needNick())) return; act({ type: 'slot', key: b.dataset.k, mode: b.dataset.m }); }
   else if (a === 'ready') act({ type: 'ready', team: t });
   else if (a === 'copylobby') copy(summary(), 'Состав скопирован');
+  else if (a === 'card') shareCard(b);
+  else if (a === 'mute') { muted = !muted; try { localStorage.setItem('mute', muted ? '1' : '0'); } catch (e) { /* без сохранения */ } b.textContent = muted ? 'Звук выкл' : 'Звук вкл'; if (!muted) beep(); toast(muted ? 'Звук хода выключен' : 'Звук хода включён'); }
   else if (a === 'botlobby') { b.disabled = true; const j = await api('/api/rooms/' + code + '/botlobby', {}); if (j.error) { toast(j.error); b.disabled = false; } else toast('Лобби создано, код: ' + j.code); }
   else if (a === 'addmatch') { const v = ($('addmid') || {}).value || ''; b.disabled = true; const j = await api('/api/stats/add', { id: v }); b.disabled = false; if (j.error) toast(j.error); else go('/m/' + j.id); }
   else if (a === 'rematch') { b.disabled = true; const j = await api('/api/rooms/' + code + '/rematch', {}); b.disabled = false; if (j.error) toast(j.error); else go('/r/' + j.code); }
