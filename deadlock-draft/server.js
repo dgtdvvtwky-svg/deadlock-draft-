@@ -394,26 +394,6 @@ function act(R, u, b) {
     case 'coin':
       if (!isHost || d.status !== (pdOn(d) ? 'gather' : 'wait')) return 'Монетку бросает хост до старта';
       d.flip = crypto.randomInt(2) === 1; return null;
-    // Крестики-нолики капитанов: победитель первым ходит в драфте героев
-    case 'ttt_start':
-      if (d.status !== 'gather' && d.status !== 'wait') return 'Крестики-нолики только до начала драфта';
-      if (!d.cap.A || !d.cap.B) return 'Нужны оба капитана';
-      if (!isHost && !isCap('A') && !isCap('B')) return 'Игру запускает хост или капитан';
-      d.ttt = { b: Array(9).fill(''), turn: crypto.randomInt(2) ? 'A' : 'B', win: '', draws: 0 };
-      return null;
-    case 'ttt_move': {
-      const g = d.ttt;
-      if (!g || g.win || (d.status !== 'gather' && d.status !== 'wait')) return 'Игра не идёт';
-      if (!isCap(g.turn)) return 'Сейчас ходит другой капитан';
-      const i = Number(b.i);
-      if (!Number.isInteger(i) || i < 0 || i > 8 || g.b[i]) return 'Клетка занята';
-      g.b[i] = g.turn;
-      const L = [[0, 1, 2], [3, 4, 5], [6, 7, 8], [0, 3, 6], [1, 4, 7], [2, 5, 8], [0, 4, 8], [2, 4, 6]];
-      if (L.some(l => l.every(k => g.b[k] === g.turn))) { g.win = g.turn; d.flip = (String(d.seq[0] || 'pA')[1]) !== g.turn; }
-      else if (g.b.every(Boolean)) { g.draws++; g.b = Array(9).fill(''); g.turn = g.turn === 'A' ? 'B' : 'A'; }
-      else g.turn = g.turn === 'A' ? 'B' : 'A';
-      return null;
-    }
     case 'lock': {
       if (d.status !== 'draft') return 'Драфт сейчас не идёт';
       if (Number(b.step) !== d.acts.length) return 'Этот ход уже сделан';
@@ -592,7 +572,7 @@ setInterval(() => {
 setInterval(() => { for (const [k, t] of nonces) if (Date.now() - t > 3600e3) nonces.delete(k); }, 10 * 60e3).unref();
 
 /* ---------- HTTP ---------- */
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
@@ -631,7 +611,7 @@ function serveStatic(req, res, p) {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC_HEADERS }); res.end('Не найдено'); return; }
     const ext = path.extname(f);
     // файлы с ?v= меняют адрес при каждом обновлении, поэтому телефон может держать их в кэше долго
-    const versioned = /[?&]v=\d+/.test(req.url || '');
+    const versioned = /[?&]v=\d+/.test(req.url || '') || ext === '.webp';
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300', Vary: 'Accept-Encoding', ...SEC_HEADERS };
     if (/gzip/.test(req.headers['accept-encoding'] || '') && /^\.(js|css|html|svg|json|txt)$/.test(ext) && buf.length > 1024) {
       const hit = gzCache.get(f);
