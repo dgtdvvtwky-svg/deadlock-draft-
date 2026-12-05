@@ -17,36 +17,10 @@ const PRE = {
 const REG = { eu: 'Европа', ru: 'Россия / СНГ', na: 'Северная Америка', sa: 'Южная Америка', as: 'Азия', oc: 'Океания' };
 const ST = { gather: 'Сбор игроков', pdraft: 'Выбор игроков', wait: 'Ожидание драфта героев', draft: 'Драфт героев', done: 'Лобби' };
 const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-9.96 9.04l5.36 2.21a2.83 2.83 0 0 1 1.6-.49h.15l2.38-3.45v-.05a3.77 3.77 0 1 1 3.77 3.77h-.09l-3.4 2.42v.13a2.83 2.83 0 0 1-5.6.57L2.4 14.6A10 10 0 1 0 12 2Zm-4.7 15.2-1.23-.51a2.13 2.13 0 1 0 1.17-2.93l1.27.52a1.57 1.57 0 1 1-1.2 2.92Zm9.6-7.27a2.51 2.51 0 1 0-2.51 2.51 2.51 2.51 0 0 0 2.5-2.51Zm-4.4 0a1.89 1.89 0 1 1 1.89 1.89 1.89 1.89 0 0 1-1.9-1.89Z"/></svg>';
+const PLUS = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M3 21h18M15 12h.01"/></svg>';
+const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
 
-const PILLOW = `<svg class="pillow" viewBox="0 0 260 210" role="img" aria-label="Сонная подушка">
-<defs>
- <linearGradient id="pw" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7ad9"/><stop offset=".5" stop-color="#b45cff"/><stop offset="1" stop-color="#5a3bff"/></linearGradient>
- <radialGradient id="pl" cx=".32" cy=".28" r=".7"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#ffd6f6" stop-opacity=".12"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
- <linearGradient id="pe" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#39e0ff" stop-opacity=".0"/><stop offset="1" stop-color="#39e0ff" stop-opacity=".55"/></linearGradient>
-</defs>
-<ellipse class="pshadow" cx="130" cy="196" rx="86" ry="9" fill="#a855ff" opacity=".35"/>
-<g class="pbody">
- <path d="M46 52 L28 34 L58 44 C92 30 168 30 202 44 L232 34 L214 52 C228 82 228 128 214 158 L232 176 L202 166 C168 180 92 180 58 166 L28 176 L46 158 C32 128 32 82 46 52 Z" fill="url(#pw)" stroke="#ffc2f0" stroke-width="2.5" stroke-linejoin="round"/>
- <path d="M46 52 L28 34 L58 44 C92 30 168 30 202 44 L232 34 L214 52 C228 82 228 128 214 158 L232 176 L202 166 C168 180 92 180 58 166 L28 176 L46 158 C32 128 32 82 46 52 Z" fill="url(#pe)"/>
- <path d="M46 52 L28 34 L58 44 C92 30 168 30 202 44 L232 34 L214 52 C228 82 228 128 214 158 L232 176 L202 166 C168 180 92 180 58 166 L28 176 L46 158 C32 128 32 82 46 52 Z" fill="url(#pl)"/>
- <path d="M60 60 C95 49 165 49 200 60 C210 85 210 125 200 150 C165 161 95 161 60 150 C50 125 50 85 60 60 Z" fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-dasharray="6 7" stroke-linecap="round"/>
- <path d="M98 104 q10 9 20 0" fill="none" stroke="#2a0b4f" stroke-width="4" stroke-linecap="round"/>
- <path d="M142 104 q10 9 20 0" fill="none" stroke="#2a0b4f" stroke-width="4" stroke-linecap="round"/>
- <ellipse cx="94" cy="122" rx="9" ry="5" fill="#ff4fc8" opacity=".55"/><ellipse cx="166" cy="122" rx="9" ry="5" fill="#ff4fc8" opacity=".55"/>
- <path d="M124 124 q6 5 12 0" fill="none" stroke="#2a0b4f" stroke-width="3" stroke-linecap="round"/>
- <path d="M186 72 l3 8 8 3 -8 3 -3 8 -3 -8 -8 -3 8 -3z" fill="#ffe66b"/>
- <circle cx="76" cy="78" r="3" fill="#fff" opacity=".8"/>
-</g>
-<g class="zz" fill="#ffe66b" font-family="Unbounded,sans-serif" font-weight="800">
- <text class="z1" x="214" y="40" font-size="20">z</text><text class="z2" x="232" y="20" font-size="26">Z</text>
-</g>
-</svg>`;
-const MEMES = (Array.isArray(window.MEMES) ? window.MEMES : [window.MEME_SRC]).filter(u => typeof u === 'string' && /^data:image\/(webp|jpeg|png|gif);base64,/.test(u));
-let memeIdx = MEMES.length ? Math.floor(Math.random() * MEMES.length) : 0;
-const memeFor = c => { let h = 0; for (const ch of String(c)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return MEMES.length ? h % MEMES.length : 0; };
-const memeHTML = (i = memeIdx, cls = '') => (MEMES.length
-  ? `<figure class="meme ${cls}" data-a="nextmeme" title="Нажмите, чтобы сменить мем"><span class="mframe"><img src="${MEMES[i % MEMES.length]}" alt="Мем"></span><span class="spk k1">✦</span><span class="spk k2">✦</span><span class="spk k3">✧</span></figure>`
-  : PILLOW);
 let me = { uid: '', nick: '', avatar: '', acc: null, steam: false };
 let H = [], HM = {}, HID = {};
 let view = 'home', code = null, room = null, es = null, offset = 0, sel = null, roleF = 'all', q = '';
@@ -92,7 +66,10 @@ function heroStat(acc, h) { const d = sd(acc); if (!d || !h || !h.heroId) return
 /* ---------- шапка ---------- */
 function renderHeader() {
   const back = view === 'room' && code ? '?back=' + encodeURIComponent('/r/' + code) : '';
-  $('hdr').innerHTML = '<a class="btn ghost small" href="/stats" data-link>Статистика</a>' + (me.steam
+  const nv = view === 'stats' ? 'stats' : 'home';
+  document.body.dataset.view = view;
+  document.querySelectorAll('[data-nav]').forEach(a => { const on = a.dataset.nav === nv; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  $('hdr').innerHTML = (me.steam
     ? `<span class="chipme">${avatar(me)}${esc(me.nick)}</span>${rankHTML(me.acc)}<button class="ghost small" data-a="logout">Выйти</button>`
     : `<input id="mynick" maxlength="24" placeholder="Ваш ник (гость)" aria-label="Ваш ник" value="${esc(me.nick)}"><a class="btn steam small" href="/auth/steam${back}">${STEAM_ICON}Войти через Steam</a>`);
   if (me.acc) loadStats(me.acc);
@@ -200,12 +177,26 @@ const chips = (seq, done, cur) => seq.map((x, i) => {
 }).join('');
 function seqInfo(s) { const n = k => s.filter(x => x === k).length; return `Баны: ${n('bA')} + ${n('bB')} · пики: ${n('pA')} + ${n('pB')} · всего ходов: ${s.length}`; }
 function homeView() {
-  $('app').innerHTML = `<section class="hero"><div class="htxt"><h1>Драфт для Deadlock</h1>
-   <p class="lead">Создайте комнату и скиньте ссылку. Капитаны набирают игроков, потом драфт героев и лобби 6 на 6.</p></div>${memeHTML()}</section>
-  <div class="homegrid">
-   <section class="card quick">
-    <button class="pri big" data-a="create">Создать комнату</button>
-    <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button>Войти</button></form>
+  $('app').innerHTML = `<section class="nhero">
+   <img class="pocket" src="/art/pocket-960.webp" width="960" height="1200" alt="Pocket в клубе на перекрёстках Нью-Йорка" fetchpriority="high" decoding="async">
+   <div class="ntitle">
+    <div class="bt"><svg class="seal" viewBox="0 0 120 64" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 52h114M12 52 60 4l48 48M30 52a30 30 0 1 1 60 0M18 52a42 42 0 1 1 84 0M60 4v56M42 35l18-18 18 18M50 52l10-12 10 12M4 57h112" stroke-width=".85"/><circle cx="60" cy="52" r="4" fill="currentColor"/></svg>
+    <h1><small>THE</small>CROSSROADS</h1>
+    <div class="eyebrow">Драфт для Deadlock</div></div>
+    <p class="lead">Собери команду. Проведи драфт. Встреть соперников на перекрёстках Нью-Йорка.</p>
+    <div class="cta"><button class="pri big" data-a="create">${PLUS}Создать комнату</button>
+     <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button class="sec">Войти</button></form></div>
+    <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span></div>
+   </div>
+   <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
+  </section>
+  <section class="steps" aria-label="Как это работает">
+   <div class="step"><b>1</b><span><strong>Создай комнату</strong>Скинь ссылку, игроки заходят и жмут «Готов».</span></div>
+   <div class="step"><b>2</b><span><strong>Капитаны набирают</strong>По очереди берут игроков, видно ранг и статистику.</span></div>
+   <div class="step"><b>3</b><span><strong>Драфт героев</strong>Баны и пики по очереди, с таймером на ход.</span></div>
+   <div class="step"><b>4</b><span><strong>Лобби 6 × 6</strong>Составы, код лобби и статистика матча с MVP.</span></div>
+  </section>
+  <section class="panel setpanel">
     <details class="setts"><summary>Настройки драфта</summary>
     <div class="two"><label>Команда 1 (Amber)<input id="nA" maxlength="40" value="Amber Hand"></label><label>Команда 2 (Sapphire)<input id="nB" maxlength="40" value="Sapphire Flame"></label></div>
     <label>Формат<select id="fmt">${Object.entries(PRE).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}<option value="custom">Свой порядок</option></select></label>
@@ -218,9 +209,8 @@ function homeView() {
     <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
     <span class="mu sm">С временем начала в комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
     </details>
-   </section>
-   <section class="card"><h2>Открытые комнаты</h2><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></section></div>
-  <details class="how"><summary>Как это работает</summary> Хост создаёт комнату и отправляет ссылку. Все игроки заходят, записываются и отмечают готовность. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</details>`;
+    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят, записываются и отмечают готовность. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
+  </section>`;
   $('fmt').value = hPre; seqPaint();
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
@@ -230,7 +220,10 @@ async function loadList() {
   if (j.error) { el.innerHTML = `<span class="mu sm">${esc(j.error)}</span>`; return; }
   const rs = Array.isArray(j.rooms) ? j.rooms : [];
   el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
-    : '<span class="mu sm">Пока нет комнат: создайте первую.</span>';
+    : `<div class="empty"><span class="eico" aria-hidden="true">${DOOR}</span><span>Пока ни одной открытой комнаты.</span><button class="link" data-a="create">Создать первую →</button></div>`;
+  const n = rs.length, c = $('rcnt'), o = $('nopen');
+  if (c) { c.hidden = !n; c.textContent = n; }
+  if (o) o.textContent = n ? n + ' ' + plural(n, 'открытая комната', 'открытые комнаты', 'открытых комнат') : 'комнат пока нет';
 }
 
 /* ---------- комната ---------- */
@@ -341,21 +334,11 @@ function teamHTML(t) {
    <div class="picks"><div class="lbl">Пики</div>${picks}</div>`}`;
 }
 const XO = t => (t === 'A' ? '✕' : t === 'B' ? '◯' : '');
-function tttHTML() {
-  if (!room || (room.status !== 'gather' && room.status !== 'wait')) return '';
-  const g = room.ttt, ok = capOf('A') && capOf('B'), can = isHost() || isCap('A') || isCap('B');
-  if (!g || !Array.isArray(g.b)) return ok && can ? '<div class="btns"><button data-a="ttt">Крестики-нолики за первый пик</button></div>' : '';
-  const my = !g.win && isCap(g.turn);
-  const st = g.win ? `<b style="color:${tc(g.win)}">${esc(tname(g.win))}</b> побеждают и первыми ходят в драфте героев`
-    : `Ходит <b style="color:${tc(g.turn)}">${esc(tname(g.turn))}</b> ${XO(g.turn)}${my ? ' · ваш ход' : ''}${g.draws ? ` · ничьих: ${Number(g.draws)}, играем заново` : ''}`;
-  return `<div class="ttt"><div class="tttb">${g.b.map((c, i) => `<button class="tc ${c === 'A' || c === 'B' ? c : ''}" data-a="tttm" data-i="${i}" ${my && !c ? '' : 'disabled'} aria-label="Клетка ${i + 1}">${XO(c)}</button>`).join('')}</div>
-   <div class="ttts"><span class="mu sm">Крестики-нолики за первый пик: ✕ ${esc(tname('A'))}, ◯ ${esc(tname('B'))}</span><span>${st}</span>${g.win && can ? '<button class="small ghost" data-a="ttt">Сыграть ещё раз</button>' : ''}</div></div>`;
-}
 function turnHTML() {
   if (room.status === 'gather') {
     const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
     return `<div class="wh"><span class="big">Сбор игроков</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
-     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}${tttHTML()}`;
+     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
   }
   if (room.status === 'pdraft') {
     const t = pcur(); if (!t) return '';
@@ -365,7 +348,7 @@ function turnHTML() {
   if (room.status === 'wait') {
     const ok = capOf('A') && capOf('B'), first = eseq()[0];
     return `<div class="wh"><span class="big">${pdOn() ? 'Составы собраны' : 'Ожидание старта'}</span><span class="mu">${pdOn() ? 'Следующий этап: драфт героев.' : ''} ${ok ? 'Оба капитана на местах.' : 'Капитаны занимают места слева и справа.'} Первыми ходят ${esc(tname(first ? first[1] : 'A'))}. Пока место капитана пустое, за эту команду ходит хост.</span></div>
-     ${isHost() ? `<div class="btns">${pdOn() ? '' : '<button data-a="coin">Монетка: кто первый</button>'}<button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}${tttHTML()}`;
+     ${isHost() ? `<div class="btns">${pdOn() ? '' : '<button data-a="coin">Монетка: кто первый</button>'}<button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}`;
   }
   const c = curStep(); if (!c) return '';
   const t = c[1], n = acts().length + 1;
@@ -431,7 +414,7 @@ function lobbyHTML() {
   };
   const edit = isHost() || isCap('A') || isCap('B');
   const nx = String(room.next || '');
-  return `<div class="lob"><div class="lobhead${MEMES.length ? ' wm' : ''}"><div class="lht"><h2>Лобби готово</h2><span class="mu">${esc(tname('A'))} против ${esc(tname('B'))} · комната #${esc(code)}</span><span class="mu sm">${MEMES.length ? 'Мем этой игры ✦' : ''}</span></div>${MEMES.length ? memeHTML(memeFor(code), 'lm') : ''}</div>
+  return `<div class="lob"><div class="lobhead"><div class="lht"><h2>Лобби готово</h2><span class="mu">${esc(tname('A'))} против ${esc(tname('B'))} · комната #${esc(code)}</span></div></div>
    ${/^[A-Z0-9]{4,6}$/.test(nx) ? `<div class="note"><span>Хост создал реванш: комната #${esc(nx)}</span><a class="btn pri small" href="/r/${esc(nx)}" data-link>Перейти</a></div>` : ''}
    <div class="lset"><label>Код лобби из игры<input id="lcode" maxlength="24" placeholder="${edit ? 'Вставьте код приватного лобби' : 'Хост ещё не вставил код'}" value="${esc(L.code)}" ${edit ? '' : 'readonly'}></label>
     <label>Регион сервера<select id="lreg" ${edit ? '' : 'disabled'}>${Object.entries(REG).map(([k, v]) => `<option value="${k}"${L.region === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
@@ -591,8 +574,6 @@ document.addEventListener('click', async e => {
   else if (a === 'copylink') copy(location.origin + '/r/' + code, 'Ссылка на комнату скопирована');
   else if (a === 'claim') { if (await needNick()) act({ type: 'claim', team: t }); }
   else if (a === 'free') act({ type: 'free', team: t });
-  else if (a === 'ttt') act({ type: 'ttt_start' });
-  else if (a === 'tttm') act({ type: 'ttt_move', i: Number(b.dataset.i) });
   else if (a === 'coin') { const j = await act({ type: 'coin' }); if (!j.error) setTimeout(() => { const f = eseq()[0]; toast('Монетка: первыми ходят ' + tname(f ? f[1] : 'A')); }, 300); }
   else if (a === 'start') act({ type: 'start' });
   else if (a === 'pstart') act({ type: 'pstart' });
@@ -615,7 +596,6 @@ document.addEventListener('click', async e => {
   else if (a === 'botlobby') { b.disabled = true; const j = await api('/api/rooms/' + code + '/botlobby', {}); if (j.error) { toast(j.error); b.disabled = false; } else toast('Лобби создано, код: ' + j.code); }
   else if (a === 'addmatch') { const v = ($('addmid') || {}).value || ''; b.disabled = true; const j = await api('/api/stats/add', { id: v }); b.disabled = false; if (j.error) toast(j.error); else go('/m/' + j.id); }
   else if (a === 'rematch') { b.disabled = true; const j = await api('/api/rooms/' + code + '/rematch', {}); b.disabled = false; if (j.error) toast(j.error); else go('/r/' + j.code); }
-  else if (a === 'nextmeme') { if (view !== 'home' || MEMES.length < 2) return; memeIdx = (memeIdx + 1) % MEMES.length; const img = b.querySelector('img'); if (img) img.src = MEMES[memeIdx]; }
   else if (a === 'mclose') $('modal').hidden = true;
 });
 document.addEventListener('dblclick', e => { const tile = e.target.closest('.tile'); if (tile && !tile.disabled && canAct()) { sel = tile.dataset.h; lock(sel); } });
