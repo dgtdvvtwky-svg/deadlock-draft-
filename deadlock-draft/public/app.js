@@ -188,9 +188,8 @@ function homeView() {
      <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button class="sec">Войти</button></form></div>
     <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span></div>
    </div>
-   <img class="calico" src="/art/calico-520.webp" width="520" height="573" alt="Calico на бархатном диване с кошкой на плече" decoding="async">
+   <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
   </section>
-  <section class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></section>
   <section class="steps" aria-label="Как это работает">
    <div class="step"><b>1</b><span><strong>Создай комнату</strong>Скинь ссылку, игроки заходят и жмут «Готов».</span></div>
    <div class="step"><b>2</b><span><strong>Капитаны набирают</strong>По очереди берут игроков, видно ранг и статистику.</span></div>
@@ -205,6 +204,7 @@ function homeView() {
      <div class="seqed"><button class="small" data-a="sq" data-v="bA">+ Бан A</button><button class="small" data-a="sq" data-v="bB">+ Бан B</button><button class="small" data-a="sq" data-v="pA">+ Пик A</button><button class="small" data-a="sq" data-v="pB">+ Пик B</button><button class="small ghost" data-a="sqdel">Убрать последний</button><button class="small ghost" data-a="sqclr">Очистить</button></div>
      <span class="mu sm" id="seqi"></span></div>
     <label class="chk"><input type="checkbox" id="pdon" checked> Сначала капитаны выбирают игроков из лобби</label>
+    <label class="chk"><input type="checkbox" id="imm"> Immortal Draft: капитанами станут два игрока с самым высоким рангом</label>
     <label>Порядок выбора игроков<select id="pord"><option value="alt" selected>По очереди: 1-1-1-1</option><option value="snake">Змейка: 1-2-2-2-2-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
     <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
@@ -220,7 +220,7 @@ async function loadList() {
   const el = $('rlist'); if (!el || view !== 'home') return;
   if (j.error) { el.innerHTML = `<span class="mu sm">${esc(j.error)}</span>`; return; }
   const rs = Array.isArray(j.rooms) ? j.rooms : [];
-  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
+  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
     : `<div class="empty"><span class="eico" aria-hidden="true">${DOOR}</span><span>Пока ни одной открытой комнаты.</span><button class="link" data-a="create">Создать первую →</button></div>`;
   const n = rs.length, c = $('rcnt'), o = $('nopen');
   if (c) { c.hidden = !n; c.textContent = n; }
@@ -260,7 +260,7 @@ const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); 
 
 function shell() {
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
-   <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><div class="viewers" id="viewers"></div></div>
+   <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -310,6 +310,7 @@ function seatHTML(t) {
     if (cp.acc) loadStats(cp.acc);
     return `<div class="pl">${avatar(cp, 's')}<span>Капитан: <b>${esc(cp.nick)}</b>${mine ? ' (вы)' : ''}</span></div>${rankHTML(cp.acc)}${(mine || isHost()) && room.status !== 'done' ? `<button class="small ghost" data-a="free" data-t="${t}">Освободить</button>` : ''}`;
   }
+  if (room.imm && room.status === 'gather') return '<span class="mu">Капитана назначит сайт: самый высокий ранг среди готовых</span>';
   return `<span class="mu">Место капитана свободно</span>${room.status !== 'done' ? `<button class="small" data-a="claim" data-t="${t}">Стать капитаном</button>` : ''}`;
 }
 function teamHTML(t) {
@@ -336,6 +337,11 @@ function teamHTML(t) {
 }
 const XO = t => (t === 'A' ? '✕' : t === 'B' ? '◯' : '');
 function turnHTML() {
+  if (room.status === 'gather' && room.imm) {
+    const pl = poolL(), rd = pl.filter(p => p.ready && !p.reserve).length, ok = rd >= 3;
+    return `<div class="wh"><span class="big">Immortal Draft</span><span class="mu">Готовы ${rd} из ${pl.length}. Когда хост начнёт выбор игроков, сайт сам сделает капитанами двух готовых игроков с самым высоким рангом, и они по очереди наберут команды.${ok ? '' : ' Нужно хотя бы 3 готовых игрока.'}</span></div>
+     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Назначить капитанов и начать</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
+  }
   if (room.status === 'gather') {
     const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
     return `<div class="wh"><span class="big">Сбор игроков</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
@@ -482,6 +488,7 @@ function render() {
   pending = false;
   B.hidden = false;
   $('rstat').textContent = ST[room.status] || '';
+  if ($('rimm')) $('rimm').hidden = !room.imm;
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">в комнате: ${vs.length}</span>`;
   $('tA').innerHTML = teamHTML('A'); $('tB').innerHTML = teamHTML('B');
@@ -566,7 +573,7 @@ document.addEventListener('click', async e => {
     if (!(await needNick())) return;
     if (!hSeq.some(x => x[0] === 'p')) { toast('В порядке ходов нужен хотя бы один пик'); return; }
     b.disabled = true;
-    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, order: $('pord').value, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
+    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, order: $('pord').value, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
     b.disabled = false;
     if (j.error) toast(j.error); else go('/r/' + j.code);
   }
@@ -577,7 +584,7 @@ document.addEventListener('click', async e => {
   else if (a === 'free') act({ type: 'free', team: t });
   else if (a === 'coin') { const j = await act({ type: 'coin' }); if (!j.error) setTimeout(() => { const f = eseq()[0]; toast('Монетка: первыми ходят ' + tname(f ? f[1] : 'A')); }, 300); }
   else if (a === 'start') act({ type: 'start' });
-  else if (a === 'pstart') act({ type: 'pstart' });
+  else if (a === 'pstart') { const im = room && room.imm && room.status === 'gather'; if (im) b.disabled = true; const j = await act({ type: 'pstart' }); if (im) { b.disabled = false; if (!j.error) toast('Капитаны назначены по рангу'); } }
   else if (a === 'pend') act({ type: 'pend' });
   else if (a === 'pjoin') { if (await needNick()) act({ type: 'pready', ready: !preReg() }); }
   else if (a === 'pready') { if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
