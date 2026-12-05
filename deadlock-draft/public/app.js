@@ -15,7 +15,7 @@ const PRE = {
   fast: ['Без банов', 'pA pB pB pA pA pB pB pA pA pB pB pA'],
 };
 const REG = { eu: 'Европа', ru: 'Россия / СНГ', na: 'Северная Америка', sa: 'Южная Америка', as: 'Азия', oc: 'Океания' };
-const ST = { gather: 'Сбор игроков', pdraft: 'Выбор игроков', wait: 'Ожидание драфта героев', draft: 'Драфт героев', done: 'Лобби' };
+const ST = { reg: 'Запись на игру', gather: 'Сбор игроков', pdraft: 'Выбор игроков', wait: 'Ожидание драфта героев', draft: 'Драфт героев', done: 'Лобби' };
 const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-9.96 9.04l5.36 2.21a2.83 2.83 0 0 1 1.6-.49h.15l2.38-3.45v-.05a3.77 3.77 0 1 1 3.77 3.77h-.09l-3.4 2.42v.13a2.83 2.83 0 0 1-5.6.57L2.4 14.6A10 10 0 1 0 12 2Zm-4.7 15.2-1.23-.51a2.13 2.13 0 1 0 1.17-2.93l1.27.52a1.57 1.57 0 1 1-1.2 2.92Zm9.6-7.27a2.51 2.51 0 1 0-2.51 2.51 2.51 2.51 0 0 0 2.5-2.51Zm-4.4 0a1.89 1.89 0 1 1 1.89 1.89 1.89 1.89 0 0 1-1.9-1.89Z"/></svg>';
 const PLUS = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M3 21h18M15 12h.01"/></svg>';
@@ -123,10 +123,10 @@ function beep() {
 }
 const baseTitle = document.title;
 function stopFlash() { clearInterval(titleT); titleT = null; document.title = baseTitle; }
-function startFlash() { if (titleT) return; let on = false; titleT = setInterval(() => { on = !on; document.title = on ? '● Ваш ход!' : baseTitle; }, 900); }
+function startFlash(m) { if (titleT) return; let on = false; titleT = setInterval(() => { on = !on; document.title = on ? m || '● Ваш ход!' : baseTitle; }, 900); }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stopFlash(); });
 document.addEventListener('pointerdown', () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { /* нет звука */ } }, { once: true });
-function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().length; if (room.status === 'pdraft' && canPick()) return 'p' + ppicks().length; return ''; }
+function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().length; if (room.status === 'pdraft' && canPick()) return 'p' + ppicks().length; const mp = myP(); if (rcLeft() && mp && !mp.ready && !teamOf(me.uid)) return 'r' + room.rc.at; return ''; }
 function turnAlert() {
   const k = myTurnKey();
   if (!k) { lastAlert = ''; stopFlash(); return; }
@@ -134,7 +134,7 @@ function turnAlert() {
   lastAlert = k;
   if (!muted) beep();
   try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* нет вибрации */ }
-  if (document.hidden) startFlash();
+  if (document.hidden) startFlash(k[0] === 'r' ? '● Подтвердите готовность!' : '');
 }
 function sendHover(h) { if (!canAct() || h === hoverSent) return; hoverSent = h; api('/api/rooms/' + code + '/act', { type: 'hover', hero: h }); }
 /* ---------- картинка для Discord ---------- */
@@ -311,6 +311,17 @@ const chips = (seq, done, cur) => seq.map((x, i) => {
   return `<span class="ch ${x[0]} ${x[1]}${a ? ' d' : ''}${i === cur ? ' c' : ''}" title="${x[0] === 'b' ? 'Бан' : 'Пик'} ${x[1]}">${esc(lab)}</span>`;
 }).join('');
 function seqInfo(s) { const n = k => s.filter(x => x === k).length; return `Баны: ${n('bA')} + ${n('bB')} · пики: ${n('pA')} + ${n('pB')} · всего ходов: ${s.length}`; }
+// Заголовок никогда не заходит под панель комнат: если шрифт шире расчётного, уменьшаем его до ширины колонки
+function fitTitle() {
+  const h = document.querySelector('.nhero h1'), bt = h && h.closest('.bt');
+  if (!h || !bt) return;
+  h.style.fontSize = '';
+  const r = document.createRange(); r.selectNodeContents(h);
+  const w = r.getBoundingClientRect().width, av = bt.clientWidth - 8;
+  if (w > av && av > 0) h.style.fontSize = Math.floor(parseFloat(getComputedStyle(h).fontSize) * av / w) + 'px';
+}
+let fitT = null;
+window.addEventListener('resize', () => { clearTimeout(fitT); fitT = setTimeout(fitTitle, 80); });
 function homeView() {
   $('app').innerHTML = `<section class="nhero">
    <img class="pocket" src="/art/pocket-960.webp" width="960" height="1200" alt="Pocket в клубе на перекрёстках Нью-Йорка" fetchpriority="high" decoding="async">
@@ -339,15 +350,17 @@ function homeView() {
      <div class="seqed"><button class="small" data-a="sq" data-v="bA">+ Бан A</button><button class="small" data-a="sq" data-v="bB">+ Бан B</button><button class="small" data-a="sq" data-v="pA">+ Пик A</button><button class="small" data-a="sq" data-v="pB">+ Пик B</button><button class="small ghost" data-a="sqdel">Убрать последний</button><button class="small ghost" data-a="sqclr">Очистить</button></div>
      <span class="mu sm" id="seqi"></span></div>
     <label class="chk"><input type="checkbox" id="pdon" checked> Сначала капитаны выбирают игроков из лобби</label>
+    <label class="chk"><input type="checkbox" id="preg" checked> Сначала запись, потом лобби и подтверждение готовности</label>
     <label class="chk"><input type="checkbox" id="imm"> Immortal Draft: капитанами станут два игрока с самым высоким рангом</label>
     <label>Порядок выбора игроков<select id="pord"><option value="alt" selected>По очереди: 1-1-1-1</option><option value="snake">Змейка: 1-2-2-2-2-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
     <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
-    <span class="mu sm">С временем начала в комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
+    <span class="mu sm">С записью комната сначала собирает список. Лобби открывает хост или само в указанное время, и у всех есть 2 минуты, чтобы подтвердить готовность; кто не успел, уступает место следующему. В комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
     </details>
-    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят, записываются и отмечают готовность. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
+    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост открывает лобби (или оно открывается само в назначенное время), и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
   </section>`;
   $('fmt').value = hPre; seqPaint();
+  fitTitle(); try { document.fonts.ready.then(fitTitle); } catch (e) { /* без шрифтов */ }
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
 async function loadList() {
@@ -375,7 +388,10 @@ const lob = () => (room && room.lobby) || { slots: {}, ready: {} };
 function canAct() { if (!room || room.status !== 'draft') return false; const c = curStep(); if (!c) return false; const cp = capOf(c[1]); return cp ? cp.uid === me.uid : isHost(); }
 const pdOn = () => !!(room && room.pd && room.pd.on);
 const poolL = () => (room && Array.isArray(room.pool) ? room.pool : []);
-const preReg = () => !!(room && room.startAt && room.startAt > Date.now() + offset);
+const preReg = () => !!(room && room.status === 'reg');
+const rcLeft = () => (room && room.status === 'gather' && room.rc && !room.rc.done ? Math.max(0, Number(room.rc.until) - (Date.now() + offset)) : 0);
+const mmss = ms => { const t = Math.ceil(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+const clock = t => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
 const whenTxt = t => { const x = new Date(t); const m = Math.round((t - Date.now() - offset) / 60000); return x.toLocaleString('ru-RU', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + (m > 0 ? ` (через ${m >= 60 ? Math.floor(m / 60) + ' ч ' : ''}${m % 60} мин)` : ''); };
 const ppicks = () => (room && room.pd && Array.isArray(room.pd.picks) ? room.pd.picks : []);
 function pseq() {
@@ -391,7 +407,7 @@ function canPick() { const t = pcur(); if (!t) return false; const cp = capOf(t)
 const myTeamT = () => (isCap('A') ? 'A' : isCap('B') ? 'B' : teamOf(me.uid));
 const pcard = uid => poolL().find(p => p.uid === uid) || ['A', 'B'].map(capOf).find(c => c && c.uid === uid) || null;
 const myP = () => poolL().find(p => p.uid === me.uid) || null;
-const pdPhase = () => room && (room.status === 'gather' || room.status === 'pdraft');
+const pdPhase = () => room && (room.status === 'reg' || room.status === 'gather' || room.status === 'pdraft');
 const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); if (j.error) toast(j.error); else if (j.moved && /^[A-Z0-9]{4,6}$/.test(j.moved)) { toast('Здесь уже 12 игроков: вы записаны во вторую игру #' + j.moved); go('/r/' + j.moved); } return j; };
 
 function shell() {
@@ -429,6 +445,8 @@ function connect() {
     let d; try { d = JSON.parse(e.data); } catch (x) { return; }
     offset = (Number(d.serverNow) || Date.now()) - Date.now();
     room = d; note(''); first = false;
+    const mv = d.movedTo && d.movedTo[me.uid];
+    if (mv && /^[A-Z0-9]{4,6}$/.test(mv)) { toast('Освободилось место в основной игре: вы переведены в #' + mv); go('/r/' + mv); return; }
     render();
   });
   es.addEventListener('deleted', () => { toast('Хост удалил комнату'); go('/'); });
@@ -448,7 +466,7 @@ function seatHTML(t) {
     if (cp.acc) loadStats(cp.acc);
     return `<div class="pl">${avatar(cp, 's')}<span>Капитан: <b>${esc(cp.nick)}</b>${mine ? ' (вы)' : ''}</span></div>${rankHTML(cp.acc)}${(mine || isHost()) && room.status !== 'done' ? `<button class="small ghost" data-a="free" data-t="${t}">Освободить</button>` : ''}`;
   }
-  if (room.imm && room.status === 'gather') return '<span class="mu">Капитана назначит сайт: самый высокий ранг среди готовых</span>';
+  if (room.imm && (room.status === 'gather' || room.status === 'reg')) return '<span class="mu">Капитана назначит сайт: самый высокий ранг среди готовых</span>';
   return `<span class="mu">Место капитана свободно</span>${room.status !== 'done' ? `<button class="small" data-a="claim" data-t="${t}">Стать капитаном</button>` : ''}`;
 }
 function teamHTML(t) {
@@ -474,16 +492,28 @@ function teamHTML(t) {
    <div class="picks"><div class="lbl">Пики</div>${picks}</div>`}`;
 }
 const XO = t => (t === 'A' ? '✕' : t === 'B' ? '◯' : '');
+function rcHTML() {
+  if (!rcLeft()) return '';
+  const pl = poolL().filter(p => !teamOf(p.uid)), ok = pl.filter(p => p.ready).length, mp = myP();
+  return `<div class="rcbar"><span class="rct">Лобби открыто · подтвердили <b>${ok}</b> из ${pl.length}</span><span class="rcs" id="rcsec">${mmss(rcLeft())}</span>
+    ${mp && !mp.ready && !teamOf(me.uid) ? '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>' : mp ? '<span class="okc">Вы подтвердили</span>' : ''}
+    <span class="mu sm">Кто не подтвердит до конца отсчёта, будет убран из лобби, а его место займёт следующий записавшийся.</span></div>`;
+}
 function turnHTML() {
+  if (room.status === 'reg') {
+    const pl = poolL(), n = Math.min(pl.length, room.mainSize || 12), when = room.startAt ? `Лобби откроется автоматически в <b>${esc(clock(room.startAt))}</b>${room.startAt - Date.now() - offset > 864e5 ? ' ' + esc(new Date(room.startAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })) : ''}${isHost() ? ' или раньше по вашей кнопке' : ''}.` : isHost() ? 'Когда все записались, откройте лобби.' : 'Лобби откроет хост, когда все запишутся.';
+    return `<div class="wh"><span class="big">Запись на игру</span><span class="mu">Записано ${n} из ${room.mainSize || 12}. ${when} После открытия у каждого будет ${Math.round(((room.rc && room.rc.until - room.rc.at) || 120e3) / 60000)} мин, чтобы подтвердить готовность.</span></div>
+     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="open">Открыть лобби</button></div>` : ''}`;
+  }
   if (room.status === 'gather' && room.imm) {
     const pl = poolL(), rd = pl.filter(p => p.ready && !p.reserve).length, ok = rd >= 3;
     return `<div class="wh"><span class="big">Immortal Draft</span><span class="mu">Готовы ${rd} из ${pl.length}. Когда хост начнёт выбор игроков, сайт сам сделает капитанами двух готовых игроков с самым высоким рангом, и они по очереди наберут команды.${ok ? '' : ' Нужно хотя бы 3 готовых игрока.'}</span></div>
-     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Назначить капитанов и начать</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
+     ${rcHTML()}${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Назначить капитанов и начать</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
   }
   if (room.status === 'gather') {
     const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
-    return `<div class="wh"><span class="big">Сбор игроков</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
-     ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
+    return `<div class="wh"><span class="big">${rcLeft() ? 'Подтверждение готовности' : 'Сбор игроков'}</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
+     ${rcHTML()}${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button></div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
   }
   if (room.status === 'pdraft') {
     const t = pcur(); if (!t) return '';
@@ -523,9 +553,9 @@ function actHTML() {
   const del = isHost() ? `<button class="ghost small" data-a="del">${delArm > Date.now() ? 'Точно удалить?' : 'Удалить комнату'}</button>` : '';
   if (pdPhase()) {
     const pu = (isHost() && ppicks().length) ? '<button class="ghost" data-a="undo">Отменить выбор</button>' : '';
-    const pe = isHost() && room.status !== 'gather' ? '<button class="ghost small" data-a="pend">Закончить выбор</button>' : '';
+    const pe = isHost() && room.status === 'pdraft' ? '<button class="ghost small" data-a="pend">Закончить выбор</button>' : '';
     const t = pcur(), cp = t && capOf(t);
-    const msg = room.status === 'gather' ? 'Ждём готовности игроков.' : canPick() ? 'Нажмите «Взять» у игрока в таблице.' : `Ждём выбор: ${esc(tname(t))}${cp ? ' (' + esc(cp.nick) + ')' : ''}`;
+    const msg = room.status === 'reg' ? 'Идёт запись. Готовность подтверждается после открытия лобби.' : room.status === 'gather' ? (rcLeft() ? 'Ждём подтверждения готовности.' : 'Ждём готовности игроков.') : canPick() ? 'Нажмите «Взять» у игрока в таблице.' : `Ждём выбор: ${esc(tname(t))}${cp ? ' (' + esc(cp.nick) + ')' : ''}`;
     return `<span class="pv mu">${msg}</span>${pu}${pe}${del}`;
   }
   if (room.status === 'wait' && pdOn() && !acts().length && isHost() && ppicks().length) return `<span class="pv mu">Драфт героев ещё не начался.</span><button class="ghost" data-a="undo">Вернуть последний выбор игрока</button>${del}`;
@@ -599,14 +629,14 @@ function poolHTML() {
   const pre = preReg(), resv = pl.filter(p => p.reserve);
   let rn = 0; const resNo = new Map(pl.filter(p => p.reserve).sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => [p.uid, ++rn]));
   const ctl = !mine
-    ? `<button class="pri" data-a="pjoin">${pre ? 'Записаться на игру' : 'Записаться и отметить «Готов»'}</button>`
+    ? `<button class="pri" data-a="pjoin">${pre ? 'Записаться на игру' : 'Записаться и подтвердить готовность'}</button>`
     : pre && !myTeam ? `<span class="mu">${mine.reserve ? 'Вы сверх состава' : 'Вы записаны'}</span><button class="ghost small" data-a="pleave">Отписаться</button>`
     : myTeam ? `<span class="mu">Вы в команде ${esc(tname(myTeam))}</span>`
-    : `${mine.ready ? '<button class="rdy on" data-a="pready" data-v="0">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Я готов</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
+    : `${mine.ready ? '<button class="rdy on" data-a="pready" data-v="0">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
   const rows = list.map(p => {
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc), t = teamOf(p.uid);
-    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Сверх состава ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : '<span class="mu">Не готов</span>');
+    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Сверх состава ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём подтверждения</span>' : '<span class="mu">Не готов</span>');
     const action = !t && able && p.ready && !p.reserve ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
     const nm = d && d.statlocker ? `<a class="pnick" href="${esc(safeUrl(d.statlocker))}" target="_blank" rel="noopener" title="Профиль на StatLocker">${esc(p.nick)}</a>` : `<b class="pnick">${esc(p.nick)}</b>`;
     const st = d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : '';
@@ -618,8 +648,8 @@ function poolHTML() {
   }).join('');
   const rl = c => (/^[A-Z0-9]{4,6}$/.test(String(c || '')) ? `<a href="/r/${esc(c)}" data-link>#${esc(c)}</a>` : '');
   const par = [room && room.parent ? 'предыдущая игра ' + rl(room.parent) : '', room && room.alt ? 'следующая игра ' + rl(room.alt) : ''].filter(Boolean).join(' · ');
-  const sched = room && room.startAt ? `<div class="note"><span>${room.gameNo > 1 ? `<b>Игра ${Number(room.gameNo)}</b> · ` : ''}${pre ? 'Запись на игру' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b> · записано ${Math.min(pl.length, room.mainSize || 12)}/${room.mainSize || 12}${resv.length ? ' · сверх состава ' + resv.length : ''}${par ? ' · параллельно: ' + par : ''}${pre ? '. В назначенное время нажмите «Я готов».' : ''}</span></div>` : '';
-  return `<div class="card pool">${sched}<div class="poolhead"><h2>Игроки в лобби: ${pl.length} · готовы: ${rd}</h2><div class="btns">${ctl}</div></div>
+  const sched = room && (room.startAt || pre) ? `<div class="note"><span>${room.gameNo > 1 ? `<b>Игра ${Number(room.gameNo)}</b> · ` : ''}${room.startAt ? `${pre ? 'Начало' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b>` : 'Запись на игру'} · записано ${Math.min(pl.length, room.mainSize || 12)}/${room.mainSize || 12}${resv.length ? ' · сверх состава ' + resv.length : ''}${par ? ' · параллельно: ' + par : ''}${pre ? '. Когда лобби откроется, нажмите «Подтвердить готовность».' : ''}</span></div>` : '';
+  return `<div class="card pool">${sched}<div class="poolhead"><h2>${pre ? `Записались: ${pl.length}` : `Игроки в лобби: ${pl.length} · готовы: ${rd}`}</h2><div class="btns">${ctl}</div></div>
     ${pl.length ? `<div class="plist">${rows}</div>` : '<p class="mu">Пока никто не записался. Отправьте друзьям ссылку на комнату.</p>'}
     <span class="mu sm">Капитаны берут только готовых игроков. Нажмите на ник, чтобы открыть StatLocker.</span></div>`;
 }
@@ -664,6 +694,7 @@ function render() {
   paintTimer();
 }
 function paintTimer() {
+  const rs = $('rcsec'); if (rs) { const l = rcLeft(); rs.textContent = mmss(l); rs.classList.toggle('low', l < 30e3); if (!l && room && room.rc && !room.rc.done) rs.textContent = '0:00'; }
   if (!room || (room.status !== 'draft' && room.status !== 'pdraft') || !room.timer) return;
   const tot = room.timer * 1000, left = Math.max(0, (Number(room.turnAt) || 0) + tot - (Date.now() + offset));
   const r = $('tring'), s = $('tsec');
@@ -726,7 +757,7 @@ document.addEventListener('click', async e => {
     if (!(await needNick())) return;
     if (!hSeq.some(x => x[0] === 'p')) { toast('В порядке ходов нужен хотя бы один пик'); return; }
     b.disabled = true;
-    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, order: $('pord').value, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
+    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, reg: $('preg').checked, order: $('pord').value, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
     b.disabled = false;
     if (j.error) toast(j.error); else go('/r/' + j.code);
   }
@@ -739,7 +770,8 @@ document.addEventListener('click', async e => {
   else if (a === 'start') act({ type: 'start' });
   else if (a === 'pstart') { const im = room && room.imm && room.status === 'gather'; if (im) b.disabled = true; const j = await act({ type: 'pstart' }); if (im) { b.disabled = false; if (!j.error) toast('Капитаны назначены по рангу'); } }
   else if (a === 'pend') act({ type: 'pend' });
-  else if (a === 'pjoin') { if (await needNick()) act({ type: 'pready', ready: !preReg() }); }
+  else if (a === 'pjoin') { if (await needNick()) act(preReg() ? { type: 'join' } : { type: 'pready', ready: true }); }
+  else if (a === 'open') act({ type: 'open' });
   else if (a === 'pready') { if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
   else if (a === 'pleave') act({ type: 'leave' });
   else if (a === 'kick') act({ type: 'kick', uid: b.dataset.u });
