@@ -54,6 +54,63 @@ function pickImage(images) {
   return '';
 }
 
+// Мета героев из Deadlock API за 3 недели (средний ранг от Oracle): винрейт, матчапы и синергии в процентных пунктах
+let metaC = null, metaBusy = null;
+async function heroMeta() {
+  if (metaC && metaC.t > Date.now()) return metaC.v;
+  if (metaBusy) return metaBusy;
+  metaBusy = (async () => {
+    try {
+      const since = Math.floor(Date.now() / 1000 / 86400) * 86400 - 21 * 86400;
+      const q = '?min_unix_timestamp=' + since + '&min_average_badge=80';
+      const [hs, cs, ss] = await Promise.all(['hero-stats', 'hero-counter-stats', 'hero-synergy-stats'].map(n => dapi('/v1/analytics/' + n + q, 6 * 3600e3)));
+      const wr = {}, ctr = {}, syn = {};
+      for (const x of Array.isArray(hs) ? hs : []) { const m = num(x.matches); if (x.hero_id && m >= 200) wr[x.hero_id] = { wr: Math.round((num(x.wins) / m) * 1000) / 10, m }; }
+      for (const x of Array.isArray(cs) ? cs : []) {
+        const m = num(x.matches_played), a = x.hero_id, e = x.enemy_hero_id;
+        if (!wr[a] || !wr[e] || m < 150) continue;
+        (ctr[a] = ctr[a] || {})[e] = Math.round(((num(x.wins) / m) * 100 - wr[a].wr) * 10) / 10;
+      }
+      for (const x of Array.isArray(ss) ? ss : []) {
+        const m = num(x.matches_played), a = x.hero_id1, b = x.hero_id2;
+        if (!wr[a] || !wr[b] || m < 150) continue;
+        const d = Math.round(((num(x.wins) / m) * 100 - (wr[a].wr + wr[b].wr) / 2) * 10) / 10;
+        (syn[a] = syn[a] || {})[b] = d; (syn[b] = syn[b] || {})[a] = d;
+      }
+      const v = { ok: Object.keys(wr).length > 0, days: 21, wr, ctr, syn };
+      metaC = { v, t: Date.now() + (v.ok ? 6 * 3600e3 : 10 * 60e3) };
+      return v;
+    } catch (e) {
+      console.warn('[meta]', e.message);
+      metaC = { v: { ok: false }, t: Date.now() + 10 * 60e3 };
+      return metaC.v;
+    } finally { metaBusy = null; }
+  })();
+  return metaBusy;
+}
+// Прокси картинок героев и аватаров Steam: нужен, чтобы собрать картинку для Discord на canvas без CORS-ошибок
+const IMG_HOSTS = ['deadlock-api.com', 'steamstatic.com', 'steamcommunity.com', 'akamaihd.net'];
+const imgCache = new Map();
+async function proxyImg(req, res, url) {
+  let U; try { U = new URL(String(url || '')); } catch (e) { return send(res, 400, { error: 'bad url' }); }
+  if (U.protocol !== 'https:' || !IMG_HOSTS.some(h => U.hostname === h || U.hostname.endsWith('.' + h))) return send(res, 400, { error: 'host not allowed' });
+  let hit = imgCache.get(U.href);
+  if (!hit) {
+    try {
+      const r = await fetch(U.href, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'deadlock-draft/1.0' } });
+      const ct = r.headers.get('content-type') || '';
+      if (!r.ok || !/^image\//.test(ct)) return send(res, 502, { error: 'upstream' });
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 3e6) return send(res, 502, { error: 'too big' });
+      hit = { ct, buf };
+      imgCache.set(U.href, hit);
+      if (imgCache.size > 300) imgCache.delete(imgCache.keys().next().value);
+    } catch (e) { return send(res, 502, { error: 'upstream' }); }
+  }
+  res.writeHead(200, { 'Content-Type': hit.ct, 'Cache-Control': 'public, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+  res.end(hit.buf);
+}
+
 async function refreshRoster() {
   try {
     const list = await dapi('/v1/assets/heroes', 6 * 3600e3);
@@ -372,6 +429,7 @@ function autoPick(R, step) {
   broadcast(R);
 }
 function applyLock(d, c, h) {
+  d.hover = null;
   d.acts.push({ s: c[0], t: c[1], h: h || null });
   d.turnAt = Date.now();
   if (d.acts.length >= d.seq.length) d.status = 'done';
@@ -434,6 +492,18 @@ function act(R, u, b) {
       if (h && !rosterIds.has(h)) return 'Неизвестный герой';
       if (h && d.acts.some(a => a.h === h)) return 'Герой уже занят';
       applyLock(d, c, h); return null;
+    }
+    case 'hover': {
+      // Капитан присматривается к герою: сопернику видно, на кого он смотрит, до подтверждения хода
+      if (d.status !== 'draft') return 'Драфт сейчас не идёт';
+      const c = eseq(d)[d.acts.length];
+      if (!c) return 'Драфт завершён';
+      const cap = d.cap[c[1]];
+      if (cap ? cap.uid !== u.uid : !isHost) return 'Сейчас не ваш ход';
+      const h = b.hero ? String(b.hero) : null;
+      if (h && (!rosterIds.has(h) || d.acts.some(a => a.h === h))) return 'Герой недоступен';
+      d.hover = h ? { t: c[1], h, step: d.acts.length } : null;
+      return null;
     }
     case 'undo':
       if (!isHost) return 'Отменять ходы может хост';
@@ -849,6 +919,8 @@ async function handle(req, res) {
     return send(res, 200, { ok: true });
   }
   if (p === '/api/heroes' && M === 'GET') return send(res, 200, { heroes: roster, source: rosterSource });
+  if (p === '/api/meta' && M === 'GET') return send(res, 200, await heroMeta());
+  if (p === '/api/img' && M === 'GET') return proxyImg(req, res, url.searchParams.get('u'));
   if (p === '/api/stats' && M === 'GET') {
     scanStats(false).catch(() => {});
     const list = ourMatches();
