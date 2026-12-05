@@ -15,7 +15,7 @@ const PRE = {
   fast: ['Без банов', 'pA pB pB pA pA pB pB pA pA pB pB pA'],
 };
 const REG = { eu: 'Европа', ru: 'Россия / СНГ', na: 'Северная Америка', sa: 'Южная Америка', as: 'Азия', oc: 'Океания' };
-const ST = { reg: 'Запись на игру', gather: 'Сбор игроков', pdraft: 'Выбор игроков', wait: 'Ожидание драфта героев', draft: 'Драфт героев', done: 'Лобби' };
+const ST = { reg: 'Регистрация', gather: 'Сбор игроков', pdraft: 'Выбор игроков', wait: 'Ожидание драфта героев', draft: 'Драфт героев', done: 'Лобби' };
 const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-9.96 9.04l5.36 2.21a2.83 2.83 0 0 1 1.6-.49h.15l2.38-3.45v-.05a3.77 3.77 0 1 1 3.77 3.77h-.09l-3.4 2.42v.13a2.83 2.83 0 0 1-5.6.57L2.4 14.6A10 10 0 1 0 12 2Zm-4.7 15.2-1.23-.51a2.13 2.13 0 1 0 1.17-2.93l1.27.52a1.57 1.57 0 1 1-1.2 2.92Zm9.6-7.27a2.51 2.51 0 1 0-2.51 2.51 2.51 2.51 0 0 0 2.5-2.51Zm-4.4 0a1.89 1.89 0 1 1 1.89 1.89 1.89 1.89 0 0 1-1.9-1.89Z"/></svg>';
 const PLUS = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M3 21h18M15 12h.01"/></svg>';
@@ -330,7 +330,7 @@ function homeView() {
     <h1><small>THE</small>CROSSROADS</h1>
     <div class="eyebrow">Драфт для Deadlock</div></div>
     <p class="lead">Собери команду. Проведи драфт. Встреть соперников на перекрёстках Нью-Йорка.</p>
-    <div class="cta"><button class="pri big" data-a="create">${PLUS}Создать комнату</button>
+    <div class="cta"><button class="pri big" data-a="create" id="createb">${PLUS}<span>Открыть регистрацию</span></button>
      <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button class="sec">Войти</button></form></div>
     <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span></div>
    </div>
@@ -350,14 +350,14 @@ function homeView() {
      <div class="seqed"><button class="small" data-a="sq" data-v="bA">+ Бан A</button><button class="small" data-a="sq" data-v="bB">+ Бан B</button><button class="small" data-a="sq" data-v="pA">+ Пик A</button><button class="small" data-a="sq" data-v="pB">+ Пик B</button><button class="small ghost" data-a="sqdel">Убрать последний</button><button class="small ghost" data-a="sqclr">Очистить</button></div>
      <span class="mu sm" id="seqi"></span></div>
     <label class="chk"><input type="checkbox" id="pdon" checked> Сначала капитаны выбирают игроков из лобби</label>
-    <label class="chk"><input type="checkbox" id="preg" checked> Сначала запись, потом лобби и подтверждение готовности</label>
+    <label class="chk"><input type="checkbox" id="preg" checked> Сначала отдельная регистрация, лобби создаёт хост</label>
     <label class="chk"><input type="checkbox" id="imm"> Immortal Draft: капитанами станут два игрока с самым высоким рангом</label>
     <label>Порядок выбора игроков<select id="pord"><option value="alt" selected>По очереди: 1-1-1-1</option><option value="snake">Змейка: 1-2-2-2-2-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
-    <label>Начало игры, если записываетесь заранее<input type="datetime-local" id="sat"></label>
-    <span class="mu sm">С записью комната сначала собирает список. Лобби открывает хост или само в указанное время, и у всех есть 2 минуты, чтобы подтвердить готовность; кто не успел, уступает место следующему. В комнате играют первые 12 записавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
+    <label>Время начала (видно игрокам на странице регистрации)<input type="datetime-local" id="sat"></label>
+    <span class="mu sm">С регистрацией по ссылке открывается только страница регистрации, без драфта. Лобби создаёт хост кнопкой, после этого у всех есть 2 минуты, чтобы подтвердить готовность; кто не успел, уступает место запасному. В лобби играют первые 12 зарегистрировавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
     </details>
-    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост открывает лобби (или оно открывается само в назначенное время), и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
+    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
   </section>`;
   $('fmt').value = hPre; seqPaint();
   fitTitle(); try { document.fonts.ready.then(fitTitle); } catch (e) { /* без шрифтов */ }
@@ -415,6 +415,7 @@ function shell() {
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
    <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
+  <div id="regC" hidden></div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
    <section class="mid">
@@ -653,6 +654,40 @@ function poolHTML() {
     ${pl.length ? `<div class="plist">${rows}</div>` : '<p class="mu">Пока никто не записался. Отправьте друзьям ссылку на комнату.</p>'}
     <span class="mu sm">Капитаны берут только готовых игроков. Нажмите на ник, чтобы открыть StatLocker.</span></div>`;
 }
+/* ---------- отдельная регистрация: без команд и драфта, лобби создаёт хост ---------- */
+let regDelArm = 0;
+function regHTML() {
+  const pl = poolL().slice().sort((a, b) => (a.at || 0) - (b.at || 0)), mine = myP(), host = isHost(), M = room.mainSize || 12;
+  const games = Math.floor(pl.length / M), spare = pl.length - Math.max(1, games) * M;
+  const when = room.startAt ? `<span>Начало: <b>${esc(whenTxt(room.startAt))}</b></span>` : '';
+  const me1 = !mine
+    ? '<button class="pri big" data-a="pjoin">Зарегистрироваться</button>'
+    : '<span class="regok">Вы зарегистрированы ✓</span><button class="ghost small" data-a="pleave">Отменить регистрацию</button>';
+  const hostBox = host ? `<div class="reghost"><div><b>Вы хост.</b> <span class="mu">Когда все зарегистрируются, создайте лобби. После этого у каждого будет 2 минуты, чтобы подтвердить готовность, и начнётся выбор капитанов и драфт.${games > 1 ? ` Зарегистрировано на ${games} игры: каждая дюжина получит своё лобби.` : ''}</span></div>
+    <div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button><button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно удалить?' : 'Удалить регистрацию'}</button></div></div>` : '';
+  let rows = '', n = 0;
+  for (const p of pl) {
+    const g = Math.floor(n / M);
+    if (n % M === 0) rows += `<div class="rgsep">${g < Math.max(1, games) ? (games > 1 ? `Игра ${g + 1}` : 'Основной состав') : 'Запасные'}</div>`;
+    n++;
+    if (p.acc) loadStats(p.acc);
+    const d = sd(p.acc);
+    const nm = d && d.statlocker ? `<a class="pnick" href="${esc(safeUrl(d.statlocker))}" target="_blank" rel="noopener">${esc(p.nick)}</a>` : `<b class="pnick">${esc(p.nick)}</b>`;
+    rows += `<div class="rgrow"><span class="rgn">${n}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span>
+      <span class="rgnm">${nm}${p.uid === me.uid ? ' <span class="mu sm">вы</span>' : ''}</span>
+      <span class="prk">${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</span>
+      <span class="pst">${d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : ''}<span class="tops">${topHeroes(p.acc)}</span></span>
+      <span>${host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : ''}</span></div>`;
+  }
+  return `<section class="card regpage">
+    <div class="reghead"><div><span class="eyebrow">Регистрация на игру</span><h1>${esc(room.hostNick)} собирает игру</h1>
+      <div class="regmeta"><span>Зарегистрировано: <b>${pl.length}</b>${pl.length <= M ? ` из ${M}` : ` · игр: ${games}${spare > 0 ? ` · запасных: ${spare}` : ''}`}</span>${when}<span>Лобби создаст хост</span></div></div>
+      <div class="regme">${me1}</div></div>
+    ${hostBox}
+    ${pl.length ? `<div class="rglist">${rows}</div>` : '<div class="empty"><span>Пока никто не зарегистрировался. Отправьте ссылку на эту страницу в Discord.</span></div>'}
+    <span class="mu sm">Регистрация ни к чему не обязывает до создания лобби. Когда хост создаст лобби, сайт подаст сигнал, и нужно будет подтвердить готовность.</span>
+  </section>`;
+}
 function render() {
   if (view !== 'room') return;
   const B = $('board'); if (!B) return;
@@ -660,12 +695,14 @@ function render() {
   const ae = document.activeElement;
   if (ae && ae.tagName === 'INPUT' && ae.closest('#lobbyC')) { pending = true; return; }
   pending = false;
-  B.hidden = false;
   $('rstat').textContent = ST[room.status] || '';
   if ($('rimm')) $('rimm').hidden = !room.imm;
   turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
-  $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">в комнате: ${vs.length}</span>`;
+  $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
+  const isReg = room.status === 'reg';
+  $('regC').hidden = !isReg; B.hidden = isReg;
+  if (isReg) { $('regC').innerHTML = regHTML(); return; }
   $('tA').innerHTML = teamHTML('A'); $('tB').innerHTML = teamHTML('B');
   const done = room.status === 'done';
   $('draftC').hidden = done; $('lobbyC').hidden = !done; $('board').classList.toggle('dn', !!done);
@@ -771,7 +808,11 @@ document.addEventListener('click', async e => {
   else if (a === 'pstart') { const im = room && room.imm && room.status === 'gather'; if (im) b.disabled = true; const j = await act({ type: 'pstart' }); if (im) { b.disabled = false; if (!j.error) toast('Капитаны назначены по рангу'); } }
   else if (a === 'pend') act({ type: 'pend' });
   else if (a === 'pjoin') { if (await needNick()) act(preReg() ? { type: 'join' } : { type: 'pready', ready: true }); }
-  else if (a === 'open') act({ type: 'open' });
+  else if (a === 'open') { b.disabled = true; const j = await act({ type: 'open' }); if (!j.error) toast('Лобби создано: игроки подтверждают готовность'); else b.disabled = false; }
+  else if (a === 'regdel') {
+    if (regDelArm > Date.now()) { const j = await act({ type: 'delete' }); if (!j.error) go('/'); }
+    else { regDelArm = Date.now() + 3000; render(); setTimeout(() => { if (view === 'room') render(); }, 3100); }
+  }
   else if (a === 'pready') { if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
   else if (a === 'pleave') act({ type: 'leave' });
   else if (a === 'kick') act({ type: 'kick', uid: b.dataset.u });
@@ -796,6 +837,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('dblclick', e => { const tile = e.target.closest('.tile'); if (tile && !tile.disabled && canAct()) { sel = tile.dataset.h; lock(sel); } });
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } });
 document.addEventListener('change', e => {
+  if (e.target && (e.target.id === 'preg' || e.target.id === 'pdon')) { const s2 = $('createb') && $('createb').querySelector('span'); if (s2) s2.textContent = $('preg').checked && $('pdon').checked ? 'Открыть регистрацию' : 'Создать комнату'; }
   const el = e.target, id = el.id;
   if (id === 'mynick') saveNick(el.value);
   else if (id === 'fmt') { hPre = el.value; if (PRE[hPre]) { hSeq = PRE[hPre][1].split(' '); seqPaint(); } }
