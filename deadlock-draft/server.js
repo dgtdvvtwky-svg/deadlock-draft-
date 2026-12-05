@@ -378,10 +378,10 @@ function makeRoom(o) {
   const code = newCode();
   const d = {
     code, createdAt: Date.now(), updatedAt: Date.now(), host: o.host.uid, hostNick: clean(o.host.nick, 24),
-    seq: o.seq, timer: o.timer, names: o.names, cap: o.cap || { A: null, B: null }, status: o.pd ? 'gather' : 'wait', flip: !!o.flip,
+    seq: o.seq, timer: o.timer, names: o.names, cap: o.cap || { A: null, B: null }, status: o.pd ? (o.reg || o.startAt ? 'reg' : 'gather') : 'wait', flip: !!o.flip,
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
     pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] }, imm: !!(o.pd && o.imm),
-    startAt: o.startAt || 0, mainSize: o.pd && o.startAt ? 12 : 0,
+    startAt: o.startAt || 0, mainSize: o.pd && (o.startAt || o.reg) ? 12 : 0, reg: !!(o.pd && (o.reg || o.startAt)), rc: null,
   };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
   rooms.set(code, { d, clients: new Set(), tm: null });
@@ -461,7 +461,7 @@ function act(R, u, b) {
     case 'claim': {
       if (d.status === 'done') return 'Драфт уже завершён';
       if (!u.nick) return 'Сначала укажите ник';
-      if (d.imm && d.status === 'gather') return 'В Immortal Draft капитанов назначает сайт: два самых высоких ранга среди готовых';
+      if (d.imm && (d.status === 'gather' || d.status === 'reg')) return 'В Immortal Draft капитанов назначает сайт: два самых высоких ранга среди готовых';
       if (d.cap[t] && d.cap[t].uid !== u.uid) return 'Место уже занято';
       const o = t === 'A' ? 'B' : 'A';
       if (pdOn(d) && d.pd.picks.some(p => p.uid === u.uid && p.t !== t)) return 'Вас выбрали в другую команду';
@@ -475,11 +475,12 @@ function act(R, u, b) {
       d.cap[t] = null; return null;
     case 'start':
       if (!isHost) return 'Драфт запускает хост';
+      if (d.status === 'reg') return 'Сначала откройте лобби и дождитесь подтверждения готовности';
       if (d.status !== 'wait' && d.status !== 'gather') return 'Драфт уже идёт';
       if (d.imm && d.status === 'gather') return 'В Immortal Draft сначала выбор игроков';
       d.status = 'draft'; d.turnAt = Date.now(); return null;
     case 'coin':
-      if (!isHost || d.status !== (pdOn(d) ? 'gather' : 'wait')) return 'Монетку бросает хост до старта';
+      if (!isHost || !(pdOn(d) ? d.status === 'gather' || d.status === 'reg' : d.status === 'wait')) return 'Монетку бросает хост до старта';
       d.flip = crypto.randomInt(2) === 1; return null;
     case 'lock': {
       if (d.status !== 'draft') return 'Драфт сейчас не идёт';
@@ -555,7 +556,8 @@ function act(R, u, b) {
       if (!u.nick) return 'Сначала укажите ник';
       const ex = d.pool[u.uid];
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
-      d.pool[u.uid] = { ...card(u), ready: b.ready === true || !!(ex && ex.ready), at: (ex && ex.at) || Date.now() };
+      if (d.movedTo) delete d.movedTo[u.uid];
+      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now() };
       return null;
     }
     case 'pready': {
@@ -563,8 +565,12 @@ function act(R, u, b) {
       if (!u.nick) return 'Сначала укажите ник';
       const ex = d.pool[u.uid];
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
+      if (d.movedTo) delete d.movedTo[u.uid];
       if (ex && teamOf(d, u.uid) && b.ready === false && d.status !== 'gather') return 'Вы уже в команде';
-      d.pool[u.uid] = { ...card(u), ready: typeof b.ready === 'boolean' ? b.ready : !(ex && ex.ready), at: (ex && ex.at) || Date.now() };
+      const isC = ['A', 'B'].some(x => d.cap[x] && d.cap[x].uid === u.uid);
+      // Во время записи готовность не отмечается: она подтверждается, когда хост откроет лобби
+      const rdy = d.status === 'reg' ? isC : typeof b.ready === 'boolean' ? b.ready : !(ex && ex.ready);
+      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now() };
       if (d.status === 'pdraft' && !d.pool[u.uid].ready) pdMaybeEnd(d);
       return null;
     }
@@ -581,6 +587,7 @@ function act(R, u, b) {
     }
     case 'pstart':
       if (!isHost) return 'Выбор игроков запускает хост';
+      if (d.status === 'reg') return 'Сначала откройте лобби: игроки должны подтвердить готовность';
       if (d.status !== 'gather') return 'Выбор игроков уже идёт';
       if (!d.cap.A || !d.cap.B) return 'Нужны оба капитана';
       if (!availPlayers(d).length) return 'Нет готовых игроков';
@@ -598,6 +605,10 @@ function act(R, u, b) {
       if (reserveSet(d).has(p.uid)) return 'Игрок в резерве';
       d.pd.picks.push({ t: t2, uid: p.uid }); d.turnAt = Date.now(); pdMaybeEnd(d); return null;
     }
+    case 'open':
+      if (!isHost) return 'Лобби открывает хост';
+      if (d.status !== 'reg') return 'Лобби уже открыто';
+      openReg(d); return null;
     case 'pend':
       if (!isHost) return 'Закончить выбор может хост';
       if (d.status !== 'pdraft' && d.status !== 'gather') return 'Сейчас не выбор игроков';
@@ -632,15 +643,56 @@ setInterval(() => {
   saveSoon();
 }, 10 * 60e3).unref();
 // Параллельные игры: при полной основе следующие записавшиеся идут в связанную комнату со своими командами
-const isFull = d => !!(d.mainSize && d.status === 'gather' && Object.keys(d.pool || {}).length >= d.mainSize);
+const isFull = d => !!(d.mainSize && (d.status === 'gather' || d.status === 'reg') && Object.keys(d.pool || {}).length >= d.mainSize);
 function altRoom(R) {
   const d = R.d;
   if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
   const n = (d.gameNo || 1) + 1;
-  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt });
+  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt, reg: d.reg });
   R2.d.gameNo = n; R2.d.parent = d.code; d.alt = R2.d.code;
   return R2;
 }
+// Запись → лобби: после открытия у всех записавшихся есть RC_MS, чтобы подтвердить готовность
+const RC_MS = Number(process.env.RC_MS) || 120e3;
+function openReg(d) {
+  const now = Date.now();
+  d.status = 'gather'; d.rc = { at: now, until: now + RC_MS, done: false };
+  for (const p of Object.values(d.pool || {})) if (!teamOf(d, p.uid)) p.ready = false;
+}
+// Свободные места в основе занимают готовые игроки из следующей параллельной игры (по времени записи)
+function fillFromAlt(R) {
+  const d = R.d;
+  if (d.status !== 'gather' || !d.rc || !d.rc.done || !d.alt || !rooms.has(d.alt)) return false;
+  const A = rooms.get(d.alt), a = A.d;
+  if (a.status !== 'gather' && a.status !== 'reg') return false;
+  let free = d.mainSize - Object.keys(d.pool).length, moved = false;
+  if (free <= 0) return false;
+  const cand = Object.values(a.pool || {}).filter(p => p.ready && !teamOf(a, p.uid)).sort((x, y) => (x.at || 0) - (y.at || 0));
+  for (const p of cand) {
+    if (free-- <= 0) break;
+    delete a.pool[p.uid];
+    d.pool[p.uid] = { ...p, ready: true, at: Date.now() };
+    (a.movedTo || (a.movedTo = {}))[p.uid] = d.code;
+    moved = true;
+  }
+  if (moved) broadcast(A);
+  return moved;
+}
+function tickReg() {
+  const now = Date.now();
+  for (const R of rooms.values()) {
+    const d = R.d;
+    let ch = false;
+    if (d.status === 'reg' && d.startAt && now >= d.startAt) { openReg(d); ch = true; }
+    if (d.status === 'gather' && d.rc && !d.rc.done && now >= d.rc.until) {
+      d.rc.done = true; ch = true;
+      for (const [uid, p] of Object.entries(d.pool || {})) if (!p.ready && !teamOf(d, uid)) delete d.pool[uid];
+    }
+    if (fillFromAlt(R)) ch = true;
+    if (ch) broadcast(R);
+  }
+}
+setInterval(tickReg, 3e3).unref();
 // Неготовые игроки, которые ушли со страницы больше минуты назад, удаляются из лобби
 const IDLE_KICK_MS = Number(process.env.IDLE_KICK_MS) || 60e3;
 function seenNow(R, uid) { (R.seen || (R.seen = new Map())).set(uid, Date.now()); }
@@ -994,7 +1046,7 @@ async function handle(req, res) {
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
     const sa = Number(b.startAt) || 0;
     if (sa && (sa < Date.now() - 60e3 || sa > Date.now() + 7 * 24 * 3600e3)) return send(res, 400, { error: 'Время начала: от текущего момента до 7 дней вперёд' });
-    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, imm: !!b.imm, startAt: sa > Date.now() ? sa : 0 });
+    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, imm: !!b.imm, reg: b.reg !== false, startAt: sa > Date.now() ? sa : 0 });
     saveSoon();
     return send(res, 200, { code: R.d.code });
   }
@@ -1057,6 +1109,7 @@ async function handle(req, res) {
       }
       const err = act(R, u, b);
       if (err) return send(res, 400, { error: err });
+      if (b.type === 'open') for (let A = R, i = 0; i < 8 && A.d.alt && rooms.has(A.d.alt); i++) { A = rooms.get(A.d.alt); if (A.d.status === 'reg') { openReg(A.d); broadcast(A); } }
       broadcast(R);
       return send(res, 200, { ok: true });
     }
