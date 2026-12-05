@@ -461,7 +461,8 @@ function act(R, u, b) {
     case 'claim': {
       if (d.status === 'done') return 'Драфт уже завершён';
       if (!u.nick) return 'Сначала укажите ник';
-      if (d.imm && (d.status === 'gather' || d.status === 'reg')) return 'В Immortal Draft капитанов назначает сайт: два самых высоких ранга среди готовых';
+      if (d.status === 'reg') return 'Капитаны выбираются после того, как хост создаст лобби';
+      if (d.imm && d.status === 'gather') return 'В Immortal Draft капитанов назначает сайт: два самых высоких ранга среди готовых';
       if (d.cap[t] && d.cap[t].uid !== u.uid) return 'Место уже занято';
       const o = t === 'A' ? 'B' : 'A';
       if (pdOn(d) && d.pd.picks.some(p => p.uid === u.uid && p.t !== t)) return 'Вас выбрали в другую команду';
@@ -643,7 +644,7 @@ setInterval(() => {
   saveSoon();
 }, 10 * 60e3).unref();
 // Параллельные игры: при полной основе следующие записавшиеся идут в связанную комнату со своими командами
-const isFull = d => !!(d.mainSize && (d.status === 'gather' || d.status === 'reg') && Object.keys(d.pool || {}).length >= d.mainSize);
+const isFull = d => !!(d.mainSize && d.status === 'gather' && Object.keys(d.pool || {}).length >= d.mainSize);
 function altRoom(R) {
   const d = R.d;
   if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
@@ -678,12 +679,29 @@ function fillFromAlt(R) {
   if (moved) broadcast(A);
   return moved;
 }
+// Хост создаёт лобби: каждые полные 12 зарегистрированных получают своё лобби, остаток — запасные в первой игре
+function splitGames(R) {
+  const d = R.d;
+  const list = Object.values(d.pool || {}).sort((a, b) => (a.at || 0) - (b.at || 0));
+  const games = Math.min(4, Math.floor(list.length / d.mainSize));
+  let T = R;
+  for (let k = 1; k < games; k++) {
+    T = altRoom(T);
+    const t = T.d;
+    for (const p of list.slice(k * d.mainSize, (k + 1) * d.mainSize)) {
+      delete d.pool[p.uid];
+      t.pool[p.uid] = { ...p, ready: false };
+      (d.movedTo || (d.movedTo = {}))[p.uid] = t.code;
+    }
+    openReg(t);
+    broadcast(T);
+  }
+}
 function tickReg() {
   const now = Date.now();
   for (const R of rooms.values()) {
     const d = R.d;
     let ch = false;
-    if (d.status === 'reg' && d.startAt && now >= d.startAt) { openReg(d); ch = true; }
     if (d.status === 'gather' && d.rc && !d.rc.done && now >= d.rc.until) {
       d.rc.done = true; ch = true;
       for (const [uid, p] of Object.entries(d.pool || {})) if (!p.ready && !teamOf(d, uid)) delete d.pool[uid];
@@ -1109,7 +1127,7 @@ async function handle(req, res) {
       }
       const err = act(R, u, b);
       if (err) return send(res, 400, { error: err });
-      if (b.type === 'open') for (let A = R, i = 0; i < 8 && A.d.alt && rooms.has(A.d.alt); i++) { A = rooms.get(A.d.alt); if (A.d.status === 'reg') { openReg(A.d); broadcast(A); } }
+      if (b.type === 'open') splitGames(R);
       broadcast(R);
       return send(res, 200, { ok: true });
     }
