@@ -171,11 +171,9 @@ async function parseRank(v) {
   return { tier, sub, name: (a && typeof a.name === 'string' ? clean(a.name, 30) : RANK_NAMES[tier]) + ' ' + sub, img };
 }
 
-// Ранг одного аккаунта показывается с другого: { кому: откуда }
-const RANK_FROM = { 101236355: 1353763054 }; // LaDushh ← catcat96
-const RANK_ALL_FROM = 1353763054; // всем показывается ранг catcat96 (0 — у каждого свой)
-// Всем показывается один ранг с иконкой Eternus 6 (пустое имя — обычные ранги)
-const RANK_FIXED_NAME = 'Panternus 6';
+// Ранги как на StatLocker: настоящий ранг Valve каждого аккаунта
+// Пул героев как «Топ героев» на StatLocker: рейтинговые игры текущего сезона
+const SEASON_START = Number(process.env.SEASON_START) || Date.UTC(2026, 10, 1) / 1000;
 // Настоящий ранг для Immortal Draft (на экране у всех остаётся общий): число tier*10+sub, 0 — нет ранга
 async function realRankScore(acc) {
   if (!acc) return 0;
@@ -207,15 +205,15 @@ async function playerInfo(acc) {
   const out = { accountId: acc, name: '', avatar: '', rank: null, heroes: {}, matches: 0, wins: 0, statlocker: STATLOCKER.replace('{id}', String(acc)), ok: false };
   const [steam, rank, hs] = await Promise.allSettled([
     dapi('/v1/players/steam?account_ids=' + acc, 3600e3),
-    dapi('/v1/players/' + (RANK_ALL_FROM || RANK_FROM[acc] || acc) + '/rank', 900e3),
+    dapi('/v1/players/' + acc + '/rank', 900e3),
     dapi('/v1/players/hero-stats?account_ids=' + acc, 900e3),
   ]);
+  const season = await dapi('/v1/players/hero-stats?account_ids=' + acc + '&match_mode=Ranked&min_unix_timestamp=' + SEASON_START, 900e3).catch(() => null);
   if (steam.status === 'fulfilled') {
     const p = Array.isArray(steam.value) ? steam.value[0] : steam.value;
     if (p) { out.name = clean(p.personaname, 40); out.avatar = httpsUrl(p.avatarmedium) || httpsUrl(p.avatar) || httpsUrl(p.avatarfull); }
   }
-  if (RANK_FIXED_NAME) { const r = await parseRank({ badge: 116 }); out.rank = { tier: 11, sub: 6, img: (r && r.img) || DAPI + '/v1/assets/ranks/11/6/image', name: RANK_FIXED_NAME }; }
-  else if (rank.status === 'fulfilled') out.rank = await parseRank(rank.value);
+  if (rank.status === 'fulfilled') out.rank = await parseRank(rank.value);
   if (hs.status === 'fulfilled' && Array.isArray(hs.value)) {
     for (const e of hs.value) {
       const hid = num(e && e.hero_id);
@@ -226,6 +224,11 @@ async function playerInfo(acc) {
       out.matches += m; out.wins += w;
     }
   }
+  // Пул: три самых частых героя в рейтинге за сезон, если их меньше — добираем из всех игр
+  const pool = [];
+  if (Array.isArray(season)) for (const e of season.slice().sort((a, b) => num(b.matches_played) - num(a.matches_played))) { const id = num(e.hero_id), m = num(e.matches_played); if (id && m && pool.length < 3) pool.push({ id, m, w: num(e.wins), s: 1 }); }
+  for (const [id, x] of Object.entries(out.heroes).sort((a, b) => b[1].m - a[1].m)) { if (pool.length >= 3) break; if (!pool.some(p => p.id === Number(id))) pool.push({ id: Number(id), m: x.m, w: x.w, s: 0 }); }
+  out.pool = pool;
   out.ok = [steam, rank, hs].some(x => x.status === 'fulfilled');
   return out;
 }
@@ -284,7 +287,7 @@ function getUser(req, res) {
   if (!s) { s = { uid: 'g:' + crypto.randomBytes(9).toString('base64url'), nick: '', avatar: '', acc: null }; writeSession(req, res, s); }
   return s;
 }
-const publicUser = u => ({ uid: u.uid, nick: u.nick || '', avatar: u.avatar || '', acc: u.acc || null, steam: !!u.acc });
+const publicUser = u => ({ uid: u.uid, nick: u.nick || '', avatar: u.avatar || '', acc: u.acc || null, steam: !!u.acc, admin: isAdmin(u), banned: isBanned(u) });
 
 /* ---------- Steam OpenID ---------- */
 const nonces = new Map();
@@ -625,6 +628,47 @@ function act(R, u, b) {
 // Открытая регистрация живёт 3 суток, даже если все закрыли страницу; пока она есть, сервер не засыпает
 const REG_TTL = 72 * 3600e3;
 const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < REG_TTL;
+/* ---------- Админ: баны и стримеры ----------
+   Хранится в DATA_DIR/admin.json и копией в браузере админа (на бесплатном Render диск стирается при перезапуске):
+   когда админ открывает сайт, более свежая копия восстанавливается на сервер. */
+const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
+const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
+let admin = { v: 0, bans: {}, streamers: {} };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = a; } catch (e) { /* пусто */ }
+const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc)));
+const banKey = u => (u && u.acc ? 'a:' + Number(u.acc) : u && u.uid ? 'u:' + u.uid : '');
+const isBanned = u => { const k = banKey(u); return !!(k && admin.bans[k]) || !!(u && u.uid && admin.bans['u:' + u.uid]); };
+function saveAdmin() {
+  admin.v = Date.now();
+  fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
+}
+function cleanAdmin(a) {
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {} };
+  for (const [k, x] of Object.entries((a && a.bans) || {}).slice(0, 2000)) if (/^(a:\d{1,10}|u:[\w:-]{3,40})$/.test(k) && x) o.bans[k] = { nick: clean(x.nick, 40), reason: clean(x.reason, 120), at: Number(x.at) || 0, acc: Number(x.acc) || null, uid: clean(x.uid, 40) };
+  for (const [k, x] of Object.entries((a && a.streamers) || {}).slice(0, 500)) if (/^\d{1,10}$/.test(k) && x) o.streamers[k] = { nick: clean(x.nick, 40), url: streamUrl(x.url), at: Number(x.at) || 0 };
+  return o;
+}
+function streamUrl(v) {
+  const t = String(v || '').trim();
+  if (!t) return '';
+  try { const x = new URL(/^https?:\/\//i.test(t) ? t : 'https://' + t); return x.protocol === 'https:' || x.protocol === 'http:' ? x.href.slice(0, 200) : ''; } catch (e) { return ''; }
+}
+// Убрать забаненного из всех комнат, где драфт ещё не начался
+function kickBanned(key) {
+  for (const R of rooms.values()) {
+    const d = R.d; let ch = false;
+    for (const [uid, p] of Object.entries(d.pool || {})) if (('a:' + p.acc === key || 'u:' + uid === key) && !teamOf(d, uid)) { delete d.pool[uid]; ch = true; }
+    if (ch) broadcast(R);
+  }
+}
+const flagsPub = () => ({ streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])) });
+// Люди, которых админ видел на сайте: из всех комнат
+function knownPeople() {
+  const m = new Map();
+  const add = (x, at) => { if (!x || !x.uid) return; const o = m.get(x.uid) || { uid: x.uid, nick: x.nick, avatar: x.avatar || '', acc: x.acc || null, at: 0 }; o.nick = x.nick || o.nick; o.avatar = x.avatar || o.avatar; o.acc = x.acc || o.acc; o.at = Math.max(o.at, at || 0); m.set(x.uid, o); };
+  for (const R of rooms.values()) { const d = R.d; for (const p of Object.values(d.pool || {})) add(p, p.at || d.updatedAt); for (const t of ['A', 'B']) add(d.cap[t], d.updatedAt); for (const c of R.clients) add(c.u, Date.now()); add({ uid: d.host, nick: d.hostNick }, d.createdAt); }
+  return [...m.values()].sort((a, b) => b.at - a.at).slice(0, 300);
+}
 /* ---------- Сохранение ---------- */
 const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
 let saveT = null;
@@ -776,7 +820,7 @@ function limited(key, ms) {
   return false;
 }
 function serveStatic(req, res, p) {
-  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|m\/\d{6,12}|p\/\d{1,10})\/?$/.test(p) ? '/index.html' : p;
+  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|m\/\d{6,12}|p\/\d{1,10})\/?$/.test(p) ? '/index.html' : p;
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
   fs.readFile(f, (err, buf) => {
@@ -991,6 +1035,41 @@ async function handle(req, res) {
     writeSession(req, res, { uid: 'g:' + crypto.randomBytes(9).toString('base64url'), nick: u.nick || '', avatar: '', acc: null });
     return send(res, 200, { ok: true });
   }
+  if (p === '/api/flags' && M === 'GET') return send(res, 200, flagsPub());
+  if (p.startsWith('/api/admin')) {
+    if (!isAdmin(u)) return send(res, 403, { error: 'Только для админа' });
+    if (p === '/api/admin' && M === 'GET') {
+      const people = knownPeople();
+      const nm = await namesFor(people.map(x => x.acc).filter(Boolean));
+      for (const x of people) if (x.acc && nm[x.acc]) { x.steamName = nm[x.acc].n; if (!x.avatar) x.avatar = nm[x.acc].av; }
+      return send(res, 200, { state: admin, people });
+    }
+    const b = await readBody(req);
+    if (p === '/api/admin/restore' && M === 'POST') {
+      const a = cleanAdmin(b.state);
+      if (a.v > admin.v) { admin = a; fs.writeFile(ADMIN_FILE, JSON.stringify(admin), () => {}); for (const k of Object.keys(admin.bans)) kickBanned(k); return send(res, 200, { ok: true, restored: true, state: admin }); }
+      return send(res, 200, { ok: true, restored: false, state: admin });
+    }
+    if (p === '/api/admin/ban' && M === 'POST') {
+      const acc = Number(b.acc) || null, uid = clean(b.uid, 40);
+      const key = acc ? 'a:' + acc : uid ? 'u:' + uid : '';
+      if (!key) return send(res, 400, { error: 'Не указан игрок' });
+      if (acc && ADMIN_ACCS.has(acc)) return send(res, 400, { error: 'Нельзя забанить админа' });
+      if (b.on === false) delete admin.bans[key];
+      else { admin.bans[key] = { nick: clean(b.nick, 40), reason: clean(b.reason, 120), at: Date.now(), acc, uid: acc ? '' : uid }; kickBanned(key); }
+      saveAdmin();
+      return send(res, 200, { ok: true, state: admin });
+    }
+    if (p === '/api/admin/streamer' && M === 'POST') {
+      const acc = Number(b.acc);
+      if (!(acc > 0 && acc < 4294967296)) return send(res, 400, { error: 'Стримером можно сделать только игрока, вошедшего через Steam' });
+      if (b.on === false) delete admin.streamers[acc];
+      else admin.streamers[acc] = { nick: clean(b.nick, 40), url: streamUrl(b.url), at: (admin.streamers[acc] && admin.streamers[acc].at) || Date.now() };
+      saveAdmin();
+      return send(res, 200, { ok: true, state: admin });
+    }
+    return send(res, 404, { error: 'Нет такого действия' });
+  }
   if (p === '/api/heroes' && M === 'GET') return send(res, 200, { heroes: roster, source: rosterSource });
   if (p === '/api/meta' && M === 'GET') return send(res, 200, await heroMeta());
   if (p === '/api/img' && M === 'GET') return proxyImg(req, res, url.searchParams.get('u'));
@@ -1029,8 +1108,21 @@ async function handle(req, res) {
     const rivals = [...opp].map(b => h2h(list, acc, b)).filter(r => r.g).sort((a, b) => (b.ak + b.bk) - (a.ak + a.bk) || b.g - a.g).slice(0, 12);
     const mt = Object.values(mates).sort((a, b) => b.g - a.g).slice(0, 8);
     const games = list.slice(0, 40).map(s => { const x = s.players.find(y => y.acc === acc); return { ...slim(s), me: x }; });
-    const nm = await namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]);
-    return send(res, 200, { acc, total: me, rivals, mates: mt, games, names: nm, ready: statsReady });
+    // Пул героев в кастомках и средние показатели, как вкладка героев на StatLocker
+    const hs = {}; let nw = 0, dur = 0, heal = 0, place = 0, pn = 0; const places = {};
+    for (const s of list) {
+      const x = s.players.find(y => y.acc === acc); if (!x) continue;
+      const h = hs[x.hero] || (hs[x.hero] = { id: x.hero, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, nw: 0, last: 0 });
+      h.g++; if (x.team === s.win) h.w++; h.k += x.k; h.d += x.d; h.a += x.a; h.dmg += x.dmg; h.nw += x.nw; h.last = Math.max(h.last, s.start);
+      nw += x.nw; heal += x.heal; dur += s.dur;
+      if (x.mvp > 0) { place += x.mvp; pn++; places[x.mvp] = (places[x.mvp] || 0) + 1; }
+    }
+    const common = Object.entries(places).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
+    const extra = { nw, heal, dur, avgPlace: pn ? +(place / pn).toFixed(1) : 0, commonPlace: common ? Number(common[0]) : 0 };
+    const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
+    const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).catch(() => null)]);
+    const adm = isAdmin(u) ? { banned: !!admin.bans['a:' + acc], streamer: admin.streamers[acc] || null } : null;
+    return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, admin: adm });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
     const A = String(url.searchParams.get('a') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
@@ -1058,6 +1150,7 @@ async function handle(req, res) {
   }
   if (p === '/api/rooms' && M === 'POST') {
     if (!u.nick) return send(res, 400, { error: 'Сначала укажите ник или войдите через Steam' });
+    if (isBanned(u)) return send(res, 403, { error: 'Вы заблокированы на сайте' });
     if (limited('create:' + u.uid, 4000)) return send(res, 429, { error: 'Слишком часто, подождите пару секунд' });
     const b = await readBody(req);
     const seq = Array.isArray(b.seq) ? b.seq.filter(x => /^[bp][AB]$/.test(x)).slice(0, 40) : [];
@@ -1101,6 +1194,7 @@ async function handle(req, res) {
     if (m[2] === '/act' && M === 'POST') {
       if (limited('act:' + u.uid, 150)) return send(res, 429, { error: 'Слишком быстро' });
       const b = await readBody(req);
+      if (isBanned(u) && b.type !== 'leave' && b.type !== 'pleave') return send(res, 403, { error: 'Вы заблокированы на сайте' });
       if (b.type === 'delete') {
         if (R.d.host !== u.uid) return send(res, 403, { error: 'Удалить комнату может только хост' });
         clearTimeout(R.tm);
