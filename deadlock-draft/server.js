@@ -622,6 +622,9 @@ function act(R, u, b) {
   }
 }
 
+// Открытая регистрация живёт 3 суток, даже если все закрыли страницу; пока она есть, сервер не засыпает
+const REG_TTL = 72 * 3600e3;
+const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < REG_TTL;
 /* ---------- Сохранение ---------- */
 const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
 let saveT = null;
@@ -635,12 +638,12 @@ function saveSoon() {
 function loadRooms() {
   try {
     const all = JSON.parse(fs.readFileSync(ROOMS_FILE, 'utf8'));
-    for (const d of all) if (d && d.code && Date.now() - d.updatedAt < 24 * 3600e3) { d.pool = d.pool || {}; d.pd = d.pd || { on: false, order: 'snake', size: 6, picks: [] }; const R = { d, clients: new Set(), tm: null }; rooms.set(d.code, R); schedule(R); }
+    for (const d of all) if (d && d.code && (Date.now() - d.updatedAt < 24 * 3600e3 || regAlive(d))) { d.pool = d.pool || {}; d.pd = d.pd || { on: false, order: 'snake', size: 6, picks: [] }; const R = { d, clients: new Set(), tm: null }; rooms.set(d.code, R); schedule(R); }
     console.log('[rooms] загружено комнат:', rooms.size);
   } catch (e) { /* файла ещё нет */ }
 }
 setInterval(() => {
-  for (const R of rooms.values()) if (!R.clients.size && Date.now() - R.d.updatedAt > 12 * 3600e3 && !(R.d.startAt > Date.now())) { clearTimeout(R.tm); rooms.delete(R.d.code); }
+  for (const R of rooms.values()) if (!R.clients.size && Date.now() - R.d.updatedAt > 12 * 3600e3 && !(R.d.startAt > Date.now()) && !regAlive(R.d)) { clearTimeout(R.tm); rooms.delete(R.d.code); }
   saveSoon();
 }, 10 * 60e3).unref();
 // Параллельные игры: при полной основе следующие записавшиеся идут в связанную комнату со своими командами
@@ -735,7 +738,7 @@ setInterval(sweepIdle, 15e3).unref();
 // Бесплатный Render засыпает через 15 минут без запросов и теряет комнаты: пока есть запись на игру, пингуем себя
 setInterval(() => {
   const self = process.env.RENDER_EXTERNAL_URL;
-  if (!self || ![...rooms.values()].some(R => R.d.startAt && Date.now() < R.d.startAt + 3 * 3600e3)) return;
+  if (!self || ![...rooms.values()].some(R => (R.d.startAt && Date.now() < R.d.startAt + 3 * 3600e3) || regAlive(R.d))) return;
   fetch(self.replace(/\/$/, '') + '/healthz').catch(() => {});
 }, 10 * 60e3).unref();
 setInterval(() => { for (const [k, t] of nonces) if (Date.now() - t > 3600e3) nonces.delete(k); }, 10 * 60e3).unref();
