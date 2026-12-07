@@ -224,7 +224,7 @@ function renderHeader() {
   const back = view === 'room' && code ? '?back=' + encodeURIComponent('/r/' + code) : '';
   const nv = view === 'stats' || view === 'admin' ? view : 'home';
   const nav = document.querySelector('.nav');
-  if (nav && me.admin && !nav.querySelector('[data-nav="admin"]')) nav.insertAdjacentHTML('beforeend', '<a href="/admin" data-link data-nav="admin">Админ</a>');
+  if (nav && (me.admin || me.mod) && !nav.querySelector('[data-nav="admin"]')) nav.insertAdjacentHTML('beforeend', '<a href="/admin" data-link data-nav="admin">Админ</a>');
   document.body.dataset.view = view;
   document.querySelectorAll('[data-nav]').forEach(a => { const on = a.dataset.nav === nv; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('hdr').innerHTML = (me.steam
@@ -360,11 +360,11 @@ function syncAdmin() {
 }
 function keepAdmin(st) { if (!st) return; if (AD) AD.state = st; try { localStorage.setItem('dlk_admin', JSON.stringify(st)); } catch (e) { /* нет хранилища */ } loadFlags(); }
 async function adminView() {
-  if (!me.admin) { $('app').innerHTML = stTop('Админ-панель') + '<div class="card"><p class="mu">Эта страница только для админа. Войдите через Steam под аккаунтом админа.</p></div>'; return; }
+  if (!me.admin && !me.mod) { $('app').innerHTML = stTop('Админ-панель') + '<div class="card"><p class="mu">Эта страница только для админа. Войдите через Steam под аккаунтом админа.</p></div>'; return; }
   $('app').innerHTML = stTop('Админ-панель') + '<div id="adv"><div class="card"><p class="mu">Загружаем…</p></div></div>';
   const j = await api('/api/admin'); if (view !== 'admin') return;
   if (j.error) { $('adv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
-  AD = j; syncAdmin(); paintAdmin();
+  AD = j; if (me.admin) syncAdmin(); paintAdmin();
 }
 function adRow(x) {
   const st = AD.state, key = x.acc ? 'a:' + x.acc : 'u:' + x.uid, ban = st.bans[key], str = x.acc && st.streamers[x.acc];
@@ -374,9 +374,10 @@ function adRow(x) {
   const nickEd = adNickEdit === key && x.acc ? `<input id="${esc(nid)}" placeholder="Ник на сайте (пусто — как в Steam)" value="${esc(x.siteNick || '')}" maxlength="24"><button class="small pri" data-a="adnicksave" data-acc="${x.acc}" data-src="${esc(nid)}">Сохранить</button><button class="small ghost" data-a="adnickcancel">Отмена</button>` : '';
   const edit = nickEd || adStrEdit === key ? `<input id="ads_${esc(key.replace(/[^\w]/g, '_'))}" placeholder="Ссылка на стрим (необязательно)" value="${esc(str ? str.url : '')}"><button class="small pri" data-a="adstrsave" data-acc="${x.acc}" data-nick="${esc(nick)}" data-src="ads_${esc(key.replace(/[^\w]/g, '_'))}">Сохранить</button>` : '';
   return `<div class="adrow${ban ? ' isban' : ''}"><span class="avw">${safeUrl(x.avatar) ? `<img class="av s" src="${esc(x.avatar)}" alt="">` : '<span class="av s"></span>'}</span>
-    <span class="adn"><b>${esc(nick)}</b>${x.steamName && x.steamName !== nick ? ` <span class="mu sm">Steam: ${esc(x.steamName)}</span>` : ''}${x.siteNick ? ' <span class="tag nk" title="Ник на сайте задан админом">ник на сайте</span>' : ''} ${id}${x.acc ? ` <span class="mu sm">ID ${x.acc}</span>` : ''}${ban ? ' <span class="tag ban">Бан</span>' : ''}${str ? ' ' + strB(x.acc) : ''}</span>
+    <span class="adn"><b>${esc(nick)}</b>${x.steamName && x.steamName !== nick ? ` <span class="mu sm">Steam: ${esc(x.steamName)}</span>` : ''}${x.siteNick ? ' <span class="tag nk" title="Ник на сайте задан админом">ник на сайте</span>' : ''} ${id}${x.acc ? ` <span class="mu sm">ID ${x.acc}</span>` : ''}${ban ? ' <span class="tag ban">Бан</span>' : ''}${x.acc && st.mods && st.mods[x.acc] ? ' <span class="tag md">админ</span>' : ''}${str ? ' ' + strB(x.acc) : ''}</span>
     <span class="adb">${nickEd || edit || `${x.acc ? `<button class="small ghost" data-a="adnickset" data-k="${esc(key)}">Ник</button>` : ''}${x.acc ? (str ? `<button class="small ghost" data-a="adstrset" data-k="${esc(key)}">Ссылка</button><button class="small ghost" data-a="adstroff" data-acc="${x.acc}">Снять стримера</button>` : `<button class="small" data-a="adstrset" data-k="${esc(key)}">Стример</button>`) : ''}
-      ${x.acc && x.acc === me.acc ? '' : ban ? `<button class="small" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-on="0">Разбанить</button>` : `<button class="small danger" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-nick="${esc(nick)}" data-on="1">${adBanArm === key ? 'Точно забанить?' : 'Забанить'}</button>`}`}</span></div>`;
+      ${me.admin && x.acc && x.acc !== me.acc && !ban ? (st.mods && st.mods[x.acc] ? `<button class="small ghost" data-a="admod" data-acc="${x.acc}" data-on="0">Снять админку</button>` : `<button class="small ghost" data-a="admod" data-acc="${x.acc}" data-nick="${esc(nick)}" data-on="1">Дать админку</button>`) : ''}
+      ${x.acc && (x.acc === me.acc || (st.mods && st.mods[x.acc])) ? '' : ban ? `<button class="small" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-on="0">Разбанить</button>` : `<button class="small danger" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-nick="${esc(nick)}" data-on="1">${adBanArm === key ? 'Точно забанить?' : 'Забанить'}</button>`}`}</span></div>`;
 }
 function adList() {
   const q = adQ.trim().toLowerCase();
@@ -401,6 +402,8 @@ function paintAdmin() {
     <div class="adside">
       <div class="card"><h2>Заблокированы · ${bans.length}</h2>${bans.length ? bans.map(([k, b]) => `<div class="adrow isban"><span class="adn"><b>${esc(b.nick || (b.acc ? 'игрок ' + b.acc : 'гость'))}</b> ${b.acc ? `<a href="/p/${b.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость</span>'}<span class="mu sm"> · ${esc(new Date(b.at).toLocaleDateString('ru-RU'))}</span></span><span class="adb"><button class="small" data-a="adban" data-acc="${b.acc || ''}" data-uid="${esc(b.uid || '')}" data-on="0">Разбанить</button></span></div>`).join('') : '<p class="mu">Никто не заблокирован.</p>'}
         <span class="mu sm">Заблокированный не может создавать комнаты, записываться, становиться капитаном и занимать слоты. Смотреть сайт он может.</span></div>
+      <div class="card"><h2>Админы · ${Object.keys(st.mods || {}).length}</h2>${Object.keys(st.mods || {}).length ? Object.entries(st.mods).sort((a, b) => b[1].at - a[1].at).map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> <a href="/p/${a}" data-link class="sm">профиль</a></span><span class="adb">${me.admin ? `<button class="small ghost" data-a="admod" data-acc="${a}" data-on="0">Снять</button>` : ''}</span></div>`).join('') : '<p class="mu">Кроме вас, админов нет.</p>'}
+        <span class="mu sm">Админы могут менять ники, банить и выдавать статус стримера. Выдавать админку может только владелец сайта.</span></div>
       <div class="card"><h2>Стримеры · ${strs.length}</h2>${strs.length ? strs.map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> ${strB(Number(a))} ${safeUrl(x.url) ? `<a class="sm" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : '<span class="mu sm">без ссылки</span>'}</span><span class="adb"><button class="small ghost" data-a="adstroff" data-acc="${a}">Снять</button></span></div>`).join('') : '<p class="mu">Стримеров пока нет.</p>'}
         <span class="mu sm">Значок «Стример» виден рядом с ником в комнатах, регистрации, статистике и профиле. Если указана ссылка, значок ведёт на стрим.</span></div>
       <div class="note"><span>Бесплатный сервер стирает данные при перезапуске. Копия банов и стримеров хранится в этом браузере и возвращается на сервер, когда вы открываете сайт.</span></div>
@@ -1065,6 +1068,7 @@ document.addEventListener('click', async e => {
     const j = await adminAct('/api/admin/ban', { acc, uid, nick: b.dataset.nick || '', on });
     if (j) toast(on ? 'Игрок заблокирован на сайте' : 'Блокировка снята');
   }
+  else if (a === 'admod') { const on = b.dataset.on === '1'; const j = await adminAct('/api/admin/mod', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', on }); if (j) toast(on ? 'Админка выдана' : 'Админка снята'); }
   else if (a === 'adnickset') { adNickEdit = b.dataset.k; adStrEdit = ''; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); const i = document.querySelector('.adl .adb input'); if (i) { i.focus(); i.select(); } }
   else if (a === 'adnickcancel') { adNickEdit = ''; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); }
   else if (a === 'adnicksave') {
