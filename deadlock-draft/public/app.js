@@ -554,6 +554,7 @@ function shell() {
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
    <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
+  <div class="tbar" id="tbar" hidden></div>
   <div id="regC" hidden></div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -639,6 +640,66 @@ function rcHTML() {
     ${mp && !mp.ready && !teamOf(me.uid) ? '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>' : mp ? '<span class="okc">Вы подтвердили</span>' : ''}
     <span class="mu sm">Кто не подтвердит до конца отсчёта, будет убран из лобби, а его место займёт следующий записавшийся.</span></div>`;
 }
+/* ---------- монетка: кто получает первый пик героя (как на сайте THE CROSSROADS) ---------- */
+let coinSeen = '', coinT = null;
+function crest(t) {
+  return t ? '<path d="M40 11 66 66H14Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M10 40Q40 13 70 40Q40 67 10 40Z" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="40" cy="40" r="13" fill="currentColor"/><circle cx="40" cy="40" r="6" fill="#394246"/><path d="M40 3v7M40 68v9M4 40h6M70 40h6" stroke="currentColor" stroke-width="2"/>'
+    : '<path d="M8 22 24 33 40 10 56 33 72 22 64 58H16Z" fill="currentColor" stroke="currentColor" stroke-width="1.5"/><path d="M20 49 40 28 60 49 40 42Z" fill="#49412f"/><path d="M16 65H64M23 70H57" stroke="currentColor" stroke-width="3"/><circle cx="40" cy="10" r="4" fill="currentColor"/>';
+}
+function coinFace(t) {
+  const id = t ? 'csil' : 'cgold', c = t ? ['#eef3ef', '#98b2bd', '#3b535e', '#d8e6e5'] : ['#fff0c1', '#c4a061', '#665034', '#e2c48a'];
+  const ticks = Array.from({ length: 72 }, (_, i) => `<path d="M100 8v5" transform="rotate(${i * 5} 100 100)" stroke="${c[3]}" stroke-width="1.3"/>`).join('');
+  return `<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="${id}r" x1="0" y1="0" x2="1" y2="1"><stop stop-color="${c[0]}"/><stop offset=".32" stop-color="${c[1]}"/><stop offset=".57" stop-color="${c[2]}"/><stop offset=".82" stop-color="${c[3]}"/><stop offset="1" stop-color="${c[2]}"/></linearGradient><radialGradient id="${id}f" cx=".35" cy=".25" r=".85"><stop stop-color="${c[1]}"/><stop offset="1" stop-color="${c[2]}"/></radialGradient></defs>
+    <circle cx="100" cy="100" r="99" fill="url(#${id}r)" stroke="${c[2]}" stroke-width="2"/><circle cx="100" cy="100" r="92" fill="none" stroke="${c[2]}" stroke-width="2"/>${ticks}
+    <circle cx="100" cy="100" r="83" fill="url(#${id}f)" stroke="${c[3]}" stroke-width="2"/><circle cx="100" cy="100" r="77" fill="none" stroke="${c[2]}" stroke-width="1"/><circle cx="100" cy="100" r="69" fill="none" stroke="${c[3]}" stroke-dasharray="1 5" opacity=".6"/>
+    <g transform="translate(48 48) scale(1.3)" color="${c[2]}" opacity=".9">${crest(t)}</g><g transform="translate(46 45) scale(1.3)" color="${c[0]}">${crest(t)}</g>
+    <path d="M40 43Q86 7 135 27" fill="none" stroke="${c[0]}" stroke-width="1.8" opacity=".85"/><path d="M58 167Q103 192 155 150" fill="none" stroke="${c[2]}" stroke-width="2.5"/></svg>`;
+}
+function coinAudioOn() { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { /* нет звука */ } }
+function coinSound(off) {
+  if (muted || !AC || AC.state !== 'running') return;
+  const st = AC.currentTime;
+  const note = (at, hz, du, vol, type) => { if (at < off) return; const o = AC.createOscillator(), g = AC.createGain(), t = st + at - off; o.type = type; o.frequency.value = hz; g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + du); o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + du + 0.01); };
+  for (let i = 0; i < 8; i++) note(0.08 + i * 0.18, 850 + i * 90, 0.12, 0.03, 'triangle');
+  [480, 1090, 1820, 2760].forEach((hz, i) => note(2.94 + i * 0.025, hz, 0.35 + i * 0.08, 0.05 / (i + 1), 'sine'));
+}
+function closeCoin() { const o = document.querySelector('.coin-ov'); if (o) o.remove(); clearTimeout(coinT); }
+function coinCheck() {
+  const c = room && room.coin; if (!c || !c.at) return;
+  const key = code + ':' + c.n; if (coinSeen === key) return;
+  coinSeen = key;
+  const el = (Date.now() + offset - c.at) / 1000;
+  if (el > 12 || el < -5) return; // старый бросок: анимацию не показываем
+  const e = Math.max(0, Math.min(3.2, el)), ti = c.team === 'B' ? 1 : 0;
+  closeCoin();
+  const n = document.createElement('div');
+  n.className = 'coin-ov' + (e >= 3.2 ? ' static' : '');
+  n.setAttribute('role', 'dialog'); n.setAttribute('aria-label', 'Монетка: первый пик героя');
+  n.style.setProperty('--el', -e + 's'); n.style.setProperty('--spin-y', ti ? '3780deg' : '3600deg'); n.style.setProperty('--final-y', ti ? '180deg' : '0deg');
+  const discs = Array.from({ length: 7 }, (_, i) => `<div class="coin-disc" style="--z:${(i - 3) * 2}px"></div>`).join('');
+  n.innerHTML = `<div class="coin-cap">Драфт героев · первый пик</div>
+    <div class="coin-cam"><div class="coin-shadow"></div><div class="coin-fly"><div class="coin-body">${discs}<div class="coin-face">${coinFace(0)}</div><div class="coin-face rev">${coinFace(1)}</div></div></div></div>
+    <div class="coin-pair"><span class="${ti ? '' : 'on'}" style="--tc:var(--am)">${esc(tname('A'))}</span><span class="${ti ? 'on' : ''}" style="--tc:var(--sa)">${esc(tname('B'))}</span></div>
+    <div class="coin-res"><strong style="color:${tc(c.team)}">${esc(tname(c.team))}</strong><span>получает первый пик героя</span></div>
+    <button class="coin-x" data-a="coinclose" disabled>Закрыть</button>`;
+  document.body.appendChild(n);
+  coinSound(e);
+  coinT = setTimeout(() => { const b = n.querySelector('.coin-x'); if (b) { b.disabled = false; b.focus(); } }, Math.max(0, 3250 - e * 1000));
+  setTimeout(() => { if (document.body.contains(n)) { n.classList.add('out'); setTimeout(() => n.remove(), 400); } }, Math.max(0, 8000 - e * 1000)); // само закроется
+}
+// Закреплённая полоса хода с таймером: видна всегда, даже когда листаешь героев или игроков
+function tbarHTML() {
+  let t, lbl, what, mine;
+  if (room.status === 'pdraft') { t = pcur(); if (!t) return ''; lbl = `Выбор ${ppicks().length + 1} из ${pseq().length}`; what = 'выбирает игрока'; mine = canPick(); }
+  else if (room.status === 'draft') { const c = curStep(); if (!c) return ''; t = c[1]; lbl = `Ход ${acts().length + 1} из ${eseq().length}`; what = c[0] === 'b' ? 'банит' : 'выбирает героя'; mine = canAct(); }
+  else return '';
+  const hv = room.status === 'draft' && room.hover && room.hover.step === acts().length && HM[room.hover.h] && !canAct() ? HM[room.hover.h] : null;
+  return `<div class="tbi${mine ? ' mine' : ''}" style="--tc:${tc(t)}">
+    ${room.timer ? `<div class="tring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="6"/><circle id="tring" cx="32" cy="32" r="27" fill="none" stroke="${tc(t)}" stroke-width="6" stroke-linecap="round" stroke-dasharray="169.6"/></svg><span id="tsec"></span></div>` : ''}
+    <div class="tbt"><span class="mu sm">${lbl}</span><b>${esc(tname(t))} <span>${what}</span></b></div>
+    ${hv ? `<span class="hvl">${em(hv, 'xs')}<b>${esc(hv.name)}</b></span>` : ''}
+    ${mine ? '<span class="tbme">Ваш ход</span>' : ''}</div>`;
+}
 function turnHTML() {
   if (room.status === 'reg') {
     const pl = poolL(), n = Math.min(pl.length, room.mainSize || 12), when = room.startAt ? `Лобби откроется автоматически в <b>${esc(clock(room.startAt))}</b>${room.startAt - Date.now() - offset > 864e5 ? ' ' + esc(new Date(room.startAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })) : ''}${isHost() ? ' или раньше по вашей кнопке' : ''}.` : isHost() ? 'Когда все записались, откройте лобби.' : 'Лобби откроет хост, когда все запишутся.';
@@ -658,17 +719,17 @@ function turnHTML() {
   if (room.status === 'pdraft') {
     const t = pcur(); if (!t) return '';
     return `<div class="wh"><span class="mu sm">Выбор ${ppicks().length + 1} из ${pseq().length}${canPick() ? ' · ваш выбор' : ''}</span><span class="big" style="color:${tc(t)}">${esc(tname(t))} выбирает игрока</span></div>
-     ${room.timer ? `<div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="var(--ln)" stroke-width="5"/><circle id="tring" cx="32" cy="32" r="27" fill="none" stroke="${tc(t)}" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.6"/></svg><span id="tsec"></span></div>` : ''}`;
+`;
   }
   if (room.status === 'wait') {
     const ok = capOf('A') && capOf('B'), first = eseq()[0];
     return `<div class="wh"><span class="big">${pdOn() ? 'Составы собраны' : 'Ожидание старта'}</span><span class="mu">${pdOn() ? 'Следующий этап: драфт героев.' : ''} ${ok ? 'Оба капитана на местах.' : 'Капитаны занимают места слева и справа.'} Первыми ходят ${esc(tname(first ? first[1] : 'A'))}. Пока место капитана пустое, за эту команду ходит хост.</span></div>
-     ${isHost() ? `<div class="btns">${pdOn() ? '' : '<button data-a="coin">Монетка: кто первый</button>'}<button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}`;
+     ${isHost() ? `<div class="btns"><button data-a="coin">${room.coin ? 'Бросить монетку ещё раз' : 'Монетка: первый пик героя'}</button><button class="pri" data-a="start">Начать драфт героев</button></div>` : `<span class="mu sm">Драфт запустит хост: ${esc(room.hostNick)}.</span>`}`;
   }
   const c = curStep(); if (!c) return '';
   const t = c[1], n = acts().length + 1, hv = room.hover && room.hover.step === acts().length && HM[room.hover.h] && !canAct() ? HM[room.hover.h] : null;
   return `<div class="wh"><span class="mu sm">Ход ${n} из ${eseq().length}${canAct() ? ' · ваш ход' : ''}</span><span class="big" style="color:${tc(t)}">${esc(tname(t))} ${c[0] === 'b' ? 'банит' : 'выбирает'}</span>${hv ? `<span class="hvl">Присматривается: ${em(hv, 'xs')}<b>${esc(hv.name)}</b></span>` : ''}</div>
-   ${room.timer ? `<div class="ring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="var(--ln)" stroke-width="5"/><circle id="tring" cx="32" cy="32" r="27" fill="none" stroke="${tc(t)}" stroke-width="5" stroke-linecap="round" stroke-dasharray="169.6"/></svg><span id="tsec"></span></div>` : ''}`;
+`;
 }
 function gridHTML() {
   const tk = taken(), able = canAct(), qq = q.trim().toLowerCase(), c = curStep();
@@ -839,6 +900,8 @@ function render() {
   turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
+  coinCheck();
+  const tb = tbarHTML(); $('tbar').innerHTML = tb; $('tbar').hidden = !tb;
   const isReg = room.status === 'reg';
   $('regC').hidden = !isReg; B.hidden = isReg;
   if (isReg) { $('regC').innerHTML = regHTML(); return; }
@@ -851,7 +914,7 @@ function render() {
   if (pdp) {
     const ps = ppicks().length;
     if (ps !== lastPSeen) { if (lastPSeen >= 0 && room.lastAutoP === ps - 1 && ps > lastPSeen) toast('Время вышло: игрок выбран случайно'); lastPSeen = ps; }
-    $('turn').innerHTML = turnHTML();
+    $('turn').innerHTML = ''; $('turn').hidden = true;
     $('track').innerHTML = pchips();
     $('pdC').innerHTML = poolHTML();
     $('act').innerHTML = actHTML();
@@ -861,7 +924,7 @@ function render() {
   const step = acts().length;
   if (step !== lastStepSeen) { hoverSent = null; if (sel && taken().has(sel)) sel = null; if (lastStepSeen >= 0 && room.lastAuto === step - 1) toast('Время вышло: ход сделан автоматически'); lastStepSeen = step; }
   if (!canAct()) sel = null;
-  $('turn').innerHTML = turnHTML();
+  const th = room.status === 'draft' ? '' : turnHTML(); $('turn').innerHTML = th; $('turn').hidden = !th;
   $('track').innerHTML = chips(eseq(), acts(), acts().length);
   $('grid').innerHTML = gridHTML();
   $('sugg').innerHTML = suggestHTML();
@@ -876,8 +939,11 @@ function paintTimer() {
   const r = $('tring'), s = $('tsec');
   if (r) r.style.strokeDashoffset = String(169.6 * (1 - left / tot));
   if (s) s.textContent = Math.ceil(left / 1000);
+  const bi = document.querySelector('.tbi'); if (bi) bi.classList.toggle('low', left <= 10e3);
 }
 setInterval(() => { if (view === 'room') paintTimer(); }, 250);
+function hdrH() { const b = document.querySelector('body>.bar'); if (b) document.documentElement.style.setProperty('--hdrh', b.offsetHeight + 'px'); }
+window.addEventListener('resize', hdrH); setTimeout(hdrH, 0); setTimeout(hdrH, 1500);
 function lock(h) { if (!canAct()) return; const c = curStep(); if (!c || (c[0] === 'p' && !h)) return; act({ type: 'lock', hero: h || null, step: acts().length }); sel = null; }
 function summary() {
   const A = acts(), L = lob(), out = [`Deadlock: ${tname('A')} против ${tname('B')} (комната #${code})`, location.origin + '/r/' + code, ''];
@@ -942,7 +1008,7 @@ document.addEventListener('click', async e => {
   else if (a === 'copylink') copy(location.origin + '/r/' + code, 'Ссылка на комнату скопирована');
   else if (a === 'claim') { if (await needNick()) act({ type: 'claim', team: t }); }
   else if (a === 'free') act({ type: 'free', team: t });
-  else if (a === 'coin') { const j = await act({ type: 'coin' }); if (!j.error) setTimeout(() => { const f = eseq()[0]; toast('Монетка: первыми ходят ' + tname(f ? f[1] : 'A')); }, 300); }
+  else if (a === 'coin') { coinAudioOn(); await act({ type: 'coin' }); }
   else if (a === 'start') act({ type: 'start' });
   else if (a === 'pstart') { const im = room && room.imm && room.status === 'gather'; if (im) b.disabled = true; const j = await act({ type: 'pstart' }); if (im) { b.disabled = false; if (!j.error) toast('Капитаны назначены по рангу'); } }
   else if (a === 'pend') act({ type: 'pend' });
@@ -969,6 +1035,7 @@ document.addEventListener('click', async e => {
   else if (a === 'card') shareCard(b);
   else if (a === 'mute') { muted = !muted; try { localStorage.setItem('mute', muted ? '1' : '0'); } catch (e) { /* без сохранения */ } b.textContent = muted ? 'Звук выкл' : 'Звук вкл'; if (!muted) beep(); toast(muted ? 'Звук хода выключен' : 'Звук хода включён'); }
   else if (a === 'botlobby') { b.disabled = true; const j = await api('/api/rooms/' + code + '/botlobby', {}); if (j.error) { toast(j.error); b.disabled = false; } else toast('Лобби создано, код: ' + j.code); }
+  else if (a === 'coinclose') closeCoin();
   else if (a === 'ptab') { pvTab = b.dataset.t; if (PV) paintProfile(); }
   else if (a === 'adban') {
     const acc = Number(b.dataset.acc) || null, uid = b.dataset.uid || '', key = acc ? 'a:' + acc : 'u:' + uid, on = b.dataset.on === '1';
@@ -1002,7 +1069,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && sel && canAct() && !/INPUT|SELECT|TEXTAREA|BUTTON|A/.test((document.activeElement && document.activeElement.tagName) || '')) { e.preventDefault(); lock(sel); }
-  if (e.key === 'Escape') $('modal').hidden = true;
+  if (e.key === 'Escape') { $('modal').hidden = true; const cx = document.querySelector('.coin-x'); if (cx && !cx.disabled) closeCoin(); }
 });
 window.addEventListener('popstate', route);
 
