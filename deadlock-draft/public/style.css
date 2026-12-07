@@ -501,3 +501,12 @@ button.danger:hover{background:rgba(210,70,63,.26)}
 @media(prefers-reduced-motion:reduce){.coin-ov,.coin-body,.coin-fly,.coin-shadow{animation:none!important}.coin-body{transform:rotateY(var(--final-y))}.coin-res,.coin-x,.coin-pair{animation:none;opacity:1;transform:none}}
 .coin-ov .coin-x,.coin-ov .coin-x:disabled{opacity:0}
 .coin-ov.static .coin-x,.coin-ov.static .coin-x:disabled{opacity:1}
+.tag.nk{background:rgba(217,178,106,.14);color:var(--gold-2)}
+/* «Так Стоп» */
+.takstop{position:fixed;inset:0;z-index:10001;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;cursor:pointer;animation:coinFade .15s ease-out}
+.tslogo{display:flex;align-items:center;gap:.22em;font:800 clamp(56px,14vw,180px)/1 Inter,system-ui,sans-serif;letter-spacing:-.02em;animation:tspop .35s cubic-bezier(.2,1.6,.4,1) both}
+.tslogo span{color:#fff}
+.tslogo b{color:#000;background:#FF9900;border-radius:.12em;padding:.02em .14em .08em;font-weight:800}
+.tssub{color:#9a9a9a;font-size:15px;margin:0}
+.takstop .tsun{color:#777;font-size:13px}
+@keyframes tspop{from{transform:scale(.6);opacity:0}to{transform:scale(1);opacity:1}}
