@@ -337,7 +337,7 @@ function paintProfile() {
 }
 
 /* ---------- админ-панель ---------- */
-let AD = null, adQ = '', adStrEdit = '', adBanArm = '';
+let AD = null, adQ = '', adStrEdit = '', adBanArm = '', adNickEdit = '';
 const STEAM64 = 76561197960265728n;
 function accFromQuery(q) {
   const t = String(q || '').trim();
@@ -369,10 +369,12 @@ function adRow(x) {
   const st = AD.state, key = x.acc ? 'a:' + x.acc : 'u:' + x.uid, ban = st.bans[key], str = x.acc && st.streamers[x.acc];
   const nick = x.nick || x.steamName || (x.acc ? 'игрок ' + x.acc : 'гость');
   const id = x.acc ? `<a href="/p/${x.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость без Steam</span>';
-  const edit = adStrEdit === key ? `<input id="ads_${esc(key.replace(/[^\w]/g, '_'))}" placeholder="Ссылка на стрим (необязательно)" value="${esc(str ? str.url : '')}"><button class="small pri" data-a="adstrsave" data-acc="${x.acc}" data-nick="${esc(nick)}" data-src="ads_${esc(key.replace(/[^\w]/g, '_'))}">Сохранить</button>` : '';
+  const nid = 'adn_' + key.replace(/[^\w]/g, '_');
+  const nickEd = adNickEdit === key && x.acc ? `<input id="${esc(nid)}" placeholder="Ник на сайте (пусто — как в Steam)" value="${esc(x.siteNick || '')}" maxlength="24"><button class="small pri" data-a="adnicksave" data-acc="${x.acc}" data-src="${esc(nid)}">Сохранить</button><button class="small ghost" data-a="adnickcancel">Отмена</button>` : '';
+  const edit = nickEd || adStrEdit === key ? `<input id="ads_${esc(key.replace(/[^\w]/g, '_'))}" placeholder="Ссылка на стрим (необязательно)" value="${esc(str ? str.url : '')}"><button class="small pri" data-a="adstrsave" data-acc="${x.acc}" data-nick="${esc(nick)}" data-src="ads_${esc(key.replace(/[^\w]/g, '_'))}">Сохранить</button>` : '';
   return `<div class="adrow${ban ? ' isban' : ''}"><span class="avw">${safeUrl(x.avatar) ? `<img class="av s" src="${esc(x.avatar)}" alt="">` : '<span class="av s"></span>'}</span>
-    <span class="adn"><b>${esc(nick)}</b>${x.steamName && x.steamName !== nick ? ` <span class="mu sm">Steam: ${esc(x.steamName)}</span>` : ''} ${id}${x.acc ? ` <span class="mu sm">ID ${x.acc}</span>` : ''}${ban ? ' <span class="tag ban">Бан</span>' : ''}${str ? ' ' + strB(x.acc) : ''}</span>
-    <span class="adb">${edit || `${x.acc ? (str ? `<button class="small ghost" data-a="adstrset" data-k="${esc(key)}">Ссылка</button><button class="small ghost" data-a="adstroff" data-acc="${x.acc}">Снять стримера</button>` : `<button class="small" data-a="adstrset" data-k="${esc(key)}">Стример</button>`) : ''}
+    <span class="adn"><b>${esc(nick)}</b>${x.steamName && x.steamName !== nick ? ` <span class="mu sm">Steam: ${esc(x.steamName)}</span>` : ''}${x.siteNick ? ' <span class="tag nk" title="Ник на сайте задан админом">ник на сайте</span>' : ''} ${id}${x.acc ? ` <span class="mu sm">ID ${x.acc}</span>` : ''}${ban ? ' <span class="tag ban">Бан</span>' : ''}${str ? ' ' + strB(x.acc) : ''}</span>
+    <span class="adb">${nickEd || edit || `${x.acc ? `<button class="small ghost" data-a="adnickset" data-k="${esc(key)}">Ник</button>` : ''}${x.acc ? (str ? `<button class="small ghost" data-a="adstrset" data-k="${esc(key)}">Ссылка</button><button class="small ghost" data-a="adstroff" data-acc="${x.acc}">Снять стримера</button>` : `<button class="small" data-a="adstrset" data-k="${esc(key)}">Стример</button>`) : ''}
       ${x.acc && x.acc === me.acc ? '' : ban ? `<button class="small" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-on="0">Разбанить</button>` : `<button class="small danger" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-nick="${esc(nick)}" data-on="1">${adBanArm === key ? 'Точно забанить?' : 'Забанить'}</button>`}`}</span></div>`;
 }
 function adList() {
@@ -640,6 +642,17 @@ function rcHTML() {
     ${mp && !mp.ready && !teamOf(me.uid) ? '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>' : mp ? '<span class="okc">Вы подтвердили</span>' : ''}
     <span class="mu sm">Кто не подтвердит до конца отсчёта, будет убран из лобби, а его место займёт следующий записавшийся.</span></div>`;
 }
+/* ---------- «Так Стоп»: повторное нажатие «Готов» у того, кто уже готов ---------- */
+function closeTakStop() { const o = document.querySelector('.takstop'); if (o) o.remove(); }
+function takStop() {
+  closeTakStop();
+  const n = document.createElement('div');
+  n.className = 'takstop'; n.setAttribute('role', 'dialog'); n.setAttribute('aria-label', 'Так стоп');
+  n.dataset.a = 'tsclose';
+  n.innerHTML = '<div class="tslogo" data-a="tsclose"><span>Так</span><b>Стоп</b></div><p class="tssub">Ты уже готов. Ждём остальных.</p><button class="ghost small tsun" data-a="pready" data-v="0">Всё-таки снять готовность</button>';
+  document.body.appendChild(n);
+  try { navigator.vibrate && navigator.vibrate(120); } catch (e) { /* нет вибрации */ }
+}
 /* ---------- монетка: кто получает первый пик героя (как на сайте THE CROSSROADS) ---------- */
 let coinSeen = '', coinT = null;
 function crest(t) {
@@ -833,7 +846,7 @@ function poolHTML() {
     ? `<button class="pri" data-a="pjoin">${pre ? 'Записаться на игру' : 'Записаться и подтвердить готовность'}</button>`
     : pre && !myTeam ? `<span class="mu">${mine.reserve ? 'Вы сверх состава' : 'Вы записаны'}</span><button class="ghost small" data-a="pleave">Отписаться</button>`
     : myTeam ? `<span class="mu">Вы в команде ${esc(tname(myTeam))}</span>`
-    : `${mine.ready ? '<button class="rdy on" data-a="pready" data-v="0">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
+    : `${mine.ready ? '<button class="rdy on" data-a="takstop" title="Вы уже готовы">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
   const rows = list.map(p => {
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc), t = teamOf(p.uid);
@@ -1018,7 +1031,9 @@ document.addEventListener('click', async e => {
     if (regDelArm > Date.now()) { const j = await act({ type: 'delete' }); if (!j.error) go('/'); }
     else { regDelArm = Date.now() + 3000; render(); setTimeout(() => { if (view === 'room') render(); }, 3100); }
   }
-  else if (a === 'pready') { if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
+  else if (a === 'takstop') takStop();
+  else if (a === 'tsclose') closeTakStop();
+  else if (a === 'pready') { closeTakStop(); if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
   else if (a === 'pleave') act({ type: 'leave' });
   else if (a === 'kick') act({ type: 'kick', uid: b.dataset.u });
   else if (a === 'ppick') act({ type: 'ppick', uid: b.dataset.u, step: ppicks().length });
@@ -1043,6 +1058,17 @@ document.addEventListener('click', async e => {
     adBanArm = '';
     const j = await adminAct('/api/admin/ban', { acc, uid, nick: b.dataset.nick || '', on });
     if (j) toast(on ? 'Игрок заблокирован на сайте' : 'Блокировка снята');
+  }
+  else if (a === 'adnickset') { adNickEdit = b.dataset.k; adStrEdit = ''; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); const i = document.querySelector('.adl .adb input'); if (i) { i.focus(); i.select(); } }
+  else if (a === 'adnickcancel') { adNickEdit = ''; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); }
+  else if (a === 'adnicksave') {
+    const src = $(b.dataset.src), acc = Number(b.dataset.acc);
+    const j = await api('/api/admin/nick', { acc, nick: src ? src.value : '' });
+    if (j.error) { toast(j.error); return; }
+    keepAdmin(j.state); adNickEdit = '';
+    for (const x of AD.people || []) if (x.acc === acc) { x.siteNick = j.nick; x.nick = j.nick || x.steamName || x.nick; }
+    if (stats[acc]) delete stats[acc];
+    paintAdmin(); toast(j.nick ? 'Ник на сайте: ' + j.nick : 'Ник на сайте сброшен');
   }
   else if (a === 'adstrset') { adStrEdit = b.dataset.k; paintAdmin(); const i = document.querySelector('.adb input'); if (i) i.focus(); }
   else if (a === 'adstrsave') { const src = $(b.dataset.src); const j = await adminAct('/api/admin/streamer', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', url: src ? src.value : '', on: true }); if (j) { adStrEdit = ''; if (view === 'admin') paintAdmin(); toast('Статус стримера сохранён'); } }
@@ -1069,7 +1095,8 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && sel && canAct() && !/INPUT|SELECT|TEXTAREA|BUTTON|A/.test((document.activeElement && document.activeElement.tagName) || '')) { e.preventDefault(); lock(sel); }
-  if (e.key === 'Escape') { $('modal').hidden = true; const cx = document.querySelector('.coin-x'); if (cx && !cx.disabled) closeCoin(); }
+  if (e.key === 'Enter' && e.target && /^adn_/.test(e.target.id || '')) { const sb = e.target.parentElement.querySelector('[data-a="adnicksave"]'); if (sb) sb.click(); }
+  if (e.key === 'Escape') { closeTakStop(); $('modal').hidden = true; const cx = document.querySelector('.coin-x'); if (cx && !cx.disabled) closeCoin(); }
 });
 window.addEventListener('popstate', route);
 
