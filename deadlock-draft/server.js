@@ -285,6 +285,7 @@ function writeSession(req, res, o) {
 function getUser(req, res) {
   let s = readSession(req);
   if (!s) { s = { uid: 'g:' + crypto.randomBytes(9).toString('base64url'), nick: '', avatar: '', acc: null }; writeSession(req, res, s); }
+  if (s.acc && nickOf(s.acc)) s = { ...s, steamNick: s.nick, nick: nickOf(s.acc) };
   return s;
 }
 const publicUser = u => ({ uid: u.uid, nick: u.nick || '', avatar: u.avatar || '', acc: u.acc || null, steam: !!u.acc, admin: isAdmin(u), banned: isBanned(u) });
@@ -398,15 +399,16 @@ function prune() {
 }
 function viewers(R) {
   const m = new Map();
-  for (const c of R.clients) if (!m.has(c.u.uid)) m.set(c.u.uid, { nick: clean(c.u.nick, 24) || 'Гость', avatar: httpsUrl(c.u.avatar), acc: c.u.acc || null });
+  for (const c of R.clients) if (!m.has(c.u.uid)) m.set(c.u.uid, { nick: nickOf(c.u.acc) || clean(c.u.nick, 24) || 'Гость', avatar: httpsUrl(c.u.avatar), acc: c.u.acc || null });
   return [...m.values()].slice(0, 40);
 }
 function pub(R) {
   const online = new Set([...R.clients].map(c => c.u.uid));
   const rs = reserveSet(R.d);
-  const pool = Object.values(R.d.pool || {}).map(p => ({ ...p, online: online.has(p.uid), reserve: rs.has(p.uid) }));
+  const pool = Object.values(R.d.pool || {}).map(p => ({ ...withNick(p), online: online.has(p.uid), reserve: rs.has(p.uid) }));
   const party = R.d.party ? { at: R.d.party.at, match: R.d.party.match || 0 } : null;
-  return { ...R.d, party, pool, viewers: viewers(R), serverNow: Date.now() };
+  const cap = { A: withNick(R.d.cap.A), B: withNick(R.d.cap.B) };
+  return { ...R.d, cap, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, party, pool, viewers: viewers(R), serverNow: Date.now() };
 }
 function broadcast(R, event = 'state') {
   R.d.updatedAt = Date.now();
@@ -639,8 +641,8 @@ const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < RE
    когда админ открывает сайт, более свежая копия восстанавливается на сервер. */
 const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
-let admin = { v: 0, bans: {}, streamers: {} };
-try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = a; } catch (e) { /* пусто */ }
+let admin = { v: 0, bans: {}, streamers: {}, nicks: {} };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, ...a }; } catch (e) { /* пусто */ }
 const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc)));
 const banKey = u => (u && u.acc ? 'a:' + Number(u.acc) : u && u.uid ? 'u:' + u.uid : '');
 const isBanned = u => { const k = banKey(u); return !!(k && admin.bans[k]) || !!(u && u.uid && admin.bans['u:' + u.uid]); };
@@ -649,7 +651,8 @@ function saveAdmin() {
   fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
 }
 function cleanAdmin(a) {
-  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {} };
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {} };
+  for (const [k, x] of Object.entries((a && a.nicks) || {}).slice(0, 2000)) if (/^\d{1,10}$/.test(k) && clean(x, 24)) o.nicks[k] = clean(x, 24);
   for (const [k, x] of Object.entries((a && a.bans) || {}).slice(0, 2000)) if (/^(a:\d{1,10}|u:[\w:-]{3,40})$/.test(k) && x) o.bans[k] = { nick: clean(x.nick, 40), reason: clean(x.reason, 120), at: Number(x.at) || 0, acc: Number(x.acc) || null, uid: clean(x.uid, 40) };
   for (const [k, x] of Object.entries((a && a.streamers) || {}).slice(0, 500)) if (/^\d{1,10}$/.test(k) && x) o.streamers[k] = { nick: clean(x.nick, 40), url: streamUrl(x.url), at: Number(x.at) || 0 };
   return o;
@@ -673,8 +676,47 @@ function knownPeople() {
   const m = new Map();
   const add = (x, at) => { if (!x || !x.uid) return; const o = m.get(x.uid) || { uid: x.uid, nick: x.nick, avatar: x.avatar || '', acc: x.acc || null, at: 0 }; o.nick = x.nick || o.nick; o.avatar = x.avatar || o.avatar; o.acc = x.acc || o.acc; o.at = Math.max(o.at, at || 0); m.set(x.uid, o); };
   for (const R of rooms.values()) { const d = R.d; for (const p of Object.values(d.pool || {})) add(p, p.at || d.updatedAt); for (const t of ['A', 'B']) add(d.cap[t], d.updatedAt); for (const c of R.clients) add(c.u, Date.now()); add({ uid: d.host, nick: d.hostNick }, d.createdAt); }
-  return [...m.values()].sort((a, b) => b.at - a.at).slice(0, 300);
+  for (const a of new Set([...Object.keys(NICKS), ...Object.keys(admin.nicks || {})].map(Number))) { const uid = 's:' + (BigInt(a) + STEAM_BASE).toString(); if (![...m.values()].some(x => x.acc === a)) m.set(uid, { uid, nick: '', avatar: '', acc: a, at: 0 }); }
+  const out = [...m.values()].map(x => ({ ...x, siteNick: nickOf(x.acc), nick: nickOf(x.acc) || x.nick }));
+  return out.sort((a, b) => b.at - a.at).slice(0, 400);
 }
+/* ---------- Ники на сайте ----------
+   Steam-ники бывают странными, поэтому у знакомых игроков на сайте показывается их нормальный ник.
+   Список ниже задан админом; новые ники админ меняет в админ-панели (они хранятся вместе с банами). */
+const NICKS = {
+  1085766087: 'дайсон',
+  831121378: 'ромарем',
+  760465647: 'тиммик',
+  772166504: 'кошка малышка',
+  1026943135: 'блудик',
+  1012949726: 'кокосик',
+  1106190548: 'никола кокакола',
+  66145750: 'либидо200',
+  918614340: 'васапчик',
+  1353763054: 'тиктокерская',
+  1844713794: 'квиксити',
+  863167898: 'касуми',
+  356333972: 'рофлио',
+  1042887739: 'стивен',
+  350674800: 'теневой)))',
+  108429065: 'дропсик',
+  1101593678: 'настюша',
+  350629078: 'дартвей',
+  770637759: 'сиега сларк',
+  173286490: 'рачеу',
+  1389015277: 'сын фаргаренка',
+  1086676327: 'хиля малышка',
+  162431364: 'вивэйжер',
+  878095625: 'тисик',
+  253321759: 'мимо вены',
+  880454371: 'медвед',
+  196162289: 'аккбаер',
+  1190717815: 'драчила',
+};
+const nickOf = acc => { const a = Number(acc); if (!a) return ''; return (admin.nicks && admin.nicks[a]) || NICKS[a] || ''; };
+const STEAM_BASE = 76561197960265728n;
+const accOfUid = uid => { const m = /^s:(\d{17})$/.exec(String(uid || '')); if (!m) return 0; try { return Number(BigInt(m[1]) - STEAM_BASE); } catch (e) { return 0; } };
+const withNick = x => (x && x.acc && nickOf(x.acc) ? { ...x, nick: nickOf(x.acc) } : x);
 /* ---------- Сохранение ---------- */
 const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
 let saveT = null;
@@ -937,7 +979,7 @@ async function namesFor(accs) {
       for (const p of (Array.isArray(v) ? v : [])) pnames.set(Number(p.account_id), { n: clean(p.personaname, 40), av: httpsUrl(p.avatarmedium) || httpsUrl(p.avatar) || '', t: Date.now() });
     } catch (e) { /* без имён */ }
   }
-  const o = {}; for (const a of new Set(accs)) { const x = pnames.get(a); if (x) o[a] = { n: x.n, av: x.av }; }
+  const o = {}; for (const a of new Set(accs)) { const x = pnames.get(a), nk = nickOf(a); if (x || nk) o[a] = { n: nk || x.n, av: x ? x.av : '' }; }
   return o;
 }
 const teamOfAcc = (s, acc) => { const p = s.players.find(x => x.acc === acc); return p ? p.team : null; };
@@ -1074,6 +1116,16 @@ async function handle(req, res) {
       saveAdmin();
       return send(res, 200, { ok: true, state: admin });
     }
+    if (p === '/api/admin/nick' && M === 'POST') {
+      const acc = Number(b.acc);
+      if (!(acc > 0 && acc < 4294967296)) return send(res, 400, { error: 'Ник на сайте можно задать только игроку со Steam' });
+      const nk = clean(b.nick, 24);
+      admin.nicks = admin.nicks || {};
+      if (nk) admin.nicks[acc] = nk; else delete admin.nicks[acc];
+      saveAdmin();
+      for (const R of rooms.values()) if (Object.values(R.d.pool || {}).some(x => x.acc === acc) || [R.d.cap.A, R.d.cap.B].some(x => x && x.acc === acc)) broadcast(R);
+      return send(res, 200, { ok: true, state: admin, nick: nickOf(acc) });
+    }
     return send(res, 404, { error: 'Нет такого действия' });
   }
   if (p === '/api/heroes' && M === 'GET') return send(res, 200, { heroes: roster, source: rosterSource });
@@ -1126,7 +1178,7 @@ async function handle(req, res) {
     const common = Object.entries(places).sort((a, b) => b[1] - a[1] || a[0] - b[0])[0];
     const extra = { nw, heal, dur, avgPlace: pn ? +(place / pn).toFixed(1) : 0, commonPlace: common ? Number(common[0]) : 0 };
     const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
-    const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).catch(() => null)]);
+    const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).then(pi => (pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi)).catch(() => null)]);
     const adm = isAdmin(u) ? { banned: !!admin.bans['a:' + acc], streamer: admin.streamers[acc] || null } : null;
     return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, admin: adm });
   }
@@ -1146,12 +1198,13 @@ async function handle(req, res) {
   if (m && M === 'GET') {
     const acc = Number(m[1]);
     if (!acc) return send(res, 400, { error: 'Неверный id' });
-    return send(res, 200, await playerInfo(acc));
+    const pi = await playerInfo(acc);
+    return send(res, 200, pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi);
   }
 
   if (p === '/api/rooms' && M === 'GET') {
     const list = [...rooms.values()].sort((a, b) => b.d.createdAt - a.d.createdAt).slice(0, 20)
-      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm }));
+      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm }));
     return send(res, 200, { rooms: list });
   }
   if (p === '/api/rooms' && M === 'POST') {
