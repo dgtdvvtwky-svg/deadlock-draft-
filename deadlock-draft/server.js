@@ -288,7 +288,7 @@ function getUser(req, res) {
   if (s.acc && nickOf(s.acc)) s = { ...s, steamNick: s.nick, nick: nickOf(s.acc) };
   return s;
 }
-const publicUser = u => ({ uid: u.uid, nick: u.nick || '', avatar: u.avatar || '', acc: u.acc || null, steam: !!u.acc, admin: isAdmin(u), banned: isBanned(u) });
+const publicUser = u => ({ uid: u.uid, nick: u.nick || '', avatar: u.avatar || '', acc: u.acc || null, steam: !!u.acc, admin: isAdmin(u), mod: !isAdmin(u) && isMod(u), banned: isBanned(u) });
 
 /* ---------- Steam OpenID ---------- */
 const nonces = new Map();
@@ -664,9 +664,12 @@ const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < RE
    когда админ открывает сайт, более свежая копия восстанавливается на сервер. */
 const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
-let admin = { v: 0, bans: {}, streamers: {}, nicks: {} };
-try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, ...a }; } catch (e) { /* пусто */ }
-const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc)));
+let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {} };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, ...a }; } catch (e) { /* пусто */ }
+const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc))); // владелец сайта
+// Выданные владельцем админы: ники, баны и статус стримера через админ-панель
+const isMod = u => !!(u && u.acc && admin.mods && admin.mods[Number(u.acc)]);
+const canModerate = u => isAdmin(u) || isMod(u);
 const banKey = u => (u && u.acc ? 'a:' + Number(u.acc) : u && u.uid ? 'u:' + u.uid : '');
 const isBanned = u => { const k = banKey(u); return !!(k && admin.bans[k]) || !!(u && u.uid && admin.bans['u:' + u.uid]); };
 function saveAdmin() {
@@ -674,7 +677,8 @@ function saveAdmin() {
   fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
 }
 function cleanAdmin(a) {
-  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {} };
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {} };
+  for (const [k, x] of Object.entries((a && a.mods) || {}).slice(0, 100)) if (/^\d{1,10}$/.test(k) && x) o.mods[k] = { nick: clean(x.nick, 40), at: Number(x.at) || 0 };
   for (const [k, x] of Object.entries((a && a.nicks) || {}).slice(0, 2000)) if (/^\d{1,10}$/.test(k) && clean(x, 24)) o.nicks[k] = clean(x, 24);
   for (const [k, x] of Object.entries((a && a.bans) || {}).slice(0, 2000)) if (/^(a:\d{1,10}|u:[\w:-]{3,40})$/.test(k) && x) o.bans[k] = { nick: clean(x.nick, 40), reason: clean(x.reason, 120), at: Number(x.at) || 0, acc: Number(x.acc) || null, uid: clean(x.uid, 40) };
   for (const [k, x] of Object.entries((a && a.streamers) || {}).slice(0, 500)) if (/^\d{1,10}$/.test(k) && x) o.streamers[k] = { nick: clean(x.nick, 40), url: streamUrl(x.url), at: Number(x.at) || 0 };
@@ -1111,7 +1115,7 @@ async function handle(req, res) {
   }
   if (p === '/api/flags' && M === 'GET') return send(res, 200, flagsPub());
   if (p.startsWith('/api/admin')) {
-    if (!isAdmin(u)) return send(res, 403, { error: 'Только для админа' });
+    if (!canModerate(u)) return send(res, 403, { error: 'Только для админа' });
     if (p === '/api/admin' && M === 'GET') {
       const people = knownPeople();
       const nm = await namesFor(people.map(x => x.acc).filter(Boolean));
@@ -1119,7 +1123,19 @@ async function handle(req, res) {
       return send(res, 200, { state: admin, people });
     }
     const b = await readBody(req);
+    if (p === '/api/admin/mod' && M === 'POST') {
+      if (!isAdmin(u)) return send(res, 403, { error: 'Выдавать админку может только владелец сайта' });
+      const acc = Number(b.acc);
+      if (!(acc > 0 && acc < 4294967296)) return send(res, 400, { error: 'Админку можно выдать только игроку со Steam' });
+      if (ADMIN_ACCS.has(acc)) return send(res, 400, { error: 'Это владелец сайта' });
+      admin.mods = admin.mods || {};
+      if (b.on === false) delete admin.mods[acc];
+      else { admin.mods[acc] = { nick: clean(b.nick, 40), at: Date.now() }; delete admin.bans['a:' + acc]; }
+      saveAdmin();
+      return send(res, 200, { ok: true, state: admin });
+    }
     if (p === '/api/admin/restore' && M === 'POST') {
+      if (!isAdmin(u)) return send(res, 200, { ok: true, restored: false, state: admin });
       const a = cleanAdmin(b.state);
       if (a.v > admin.v) { admin = a; fs.writeFile(ADMIN_FILE, JSON.stringify(admin), () => {}); for (const k of Object.keys(admin.bans)) kickBanned(k); return send(res, 200, { ok: true, restored: true, state: admin }); }
       return send(res, 200, { ok: true, restored: false, state: admin });
@@ -1128,7 +1144,8 @@ async function handle(req, res) {
       const acc = Number(b.acc) || null, uid = clean(b.uid, 40);
       const key = acc ? 'a:' + acc : uid ? 'u:' + uid : '';
       if (!key) return send(res, 400, { error: 'Не указан игрок' });
-      if (acc && ADMIN_ACCS.has(acc)) return send(res, 400, { error: 'Нельзя забанить админа' });
+      if (acc && ADMIN_ACCS.has(acc)) return send(res, 400, { error: 'Нельзя забанить владельца сайта' });
+      if (acc && admin.mods && admin.mods[acc] && b.on !== false) return send(res, 400, { error: 'Сначала снимите с него админку' });
       if (b.on === false) delete admin.bans[key];
       else { admin.bans[key] = { nick: clean(b.nick, 40), reason: clean(b.reason, 120), at: Date.now(), acc, uid: acc ? '' : uid }; kickBanned(key); }
       saveAdmin();
@@ -1205,7 +1222,7 @@ async function handle(req, res) {
     const extra = { nw, heal, dur, avgPlace: pn ? +(place / pn).toFixed(1) : 0, commonPlace: common ? Number(common[0]) : 0 };
     const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
     const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).then(pi => (pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi)).catch(() => null)]);
-    const adm = isAdmin(u) ? { banned: !!admin.bans['a:' + acc], streamer: admin.streamers[acc] || null } : null;
+    const adm = canModerate(u) ? { banned: !!admin.bans['a:' + acc], streamer: admin.streamers[acc] || null } : null;
     return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, admin: adm });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
