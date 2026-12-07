@@ -456,10 +456,12 @@ function autoAct(R, step) {
   broadcast(R);
 }
 
+const isBot = x => !!(x && String(x.uid || '').startsWith('bot:'));
 function act(R, u, b) {
   const d = R.d;
   const t = b.team === 'B' ? 'B' : 'A';
-  const isHost = d.host === u.uid;
+  // Админ сайта может всё, что может хост, в любой комнате
+  const isHost = d.host === u.uid || isAdmin(u);
   const isCap = x => !!(d.cap[x] && d.cap[x].uid === u.uid);
   const picksOf = x => d.acts.filter(a => a.t === x && a.s === 'p' && a.h).length;
   switch (b.type) {
@@ -499,7 +501,7 @@ function act(R, u, b) {
       if (Number(b.step) !== d.acts.length) return 'Этот ход уже сделан';
       const c = eseq(d)[d.acts.length];
       const cap = d.cap[c[1]];
-      if (cap ? cap.uid !== u.uid : !isHost) return 'Сейчас не ваш ход';
+      if (cap && !isBot(cap) ? cap.uid !== u.uid : !isHost) return 'Сейчас не ваш ход';
       const h = b.hero ? String(b.hero) : null;
       if (c[0] === 'p' && !h) return 'Выберите героя';
       if (h && !rosterIds.has(h)) return 'Неизвестный герой';
@@ -512,7 +514,7 @@ function act(R, u, b) {
       const c = eseq(d)[d.acts.length];
       if (!c) return 'Драфт завершён';
       const cap = d.cap[c[1]];
-      if (cap ? cap.uid !== u.uid : !isHost) return 'Сейчас не ваш ход';
+      if (cap && !isBot(cap) ? cap.uid !== u.uid : !isHost) return 'Сейчас не ваш ход';
       const h = b.hero ? String(b.hero) : null;
       if (h && (!rosterIds.has(h) || d.acts.some(a => a.h === h))) return 'Герой недоступен';
       d.hover = h ? { t: c[1], h, step: d.acts.length } : null;
@@ -609,7 +611,7 @@ function act(R, u, b) {
       if (Number(b.step) !== d.pd.picks.length) return 'Этот выбор уже сделан';
       const t2 = pseq(d)[d.pd.picks.length];
       const cap = d.cap[t2];
-      if (cap ? cap.uid !== u.uid : !isHost) return 'Сейчас выбирает другой капитан';
+      if (cap && !isBot(cap) ? cap.uid !== u.uid : !isHost) return 'Сейчас выбирает другой капитан';
       const p = d.pool[String(b.uid || '')];
       if (!p) return 'Игрок ушёл из лобби';
       if (!p.ready) return 'Игрок ещё не готов';
@@ -617,6 +619,27 @@ function act(R, u, b) {
       if (reserveSet(d).has(p.uid)) return 'Игрок в резерве';
       d.pd.picks.push({ t: t2, uid: p.uid }); d.turnAt = Date.now(); pdMaybeEnd(d); return null;
     }
+    case 'bots': {
+      // Тест для админа: добивает лобби ботами до 12 и занимает пустые места капитанов
+      if (!isAdmin(u)) return 'Ботов добавляет только админ';
+      if (!['reg', 'gather', 'wait'].includes(d.status) || !pdOn(d)) return 'Ботов можно добавить до выбора игроков';
+      const have = new Set(Object.values(d.pool).map(x => x.acc).concat([d.cap.A, d.cap.B].map(x => x && x.acc)));
+      const pool = Object.keys(NICKS).map(Number).filter(a => !have.has(a));
+      let need = Math.max(0, (d.mainSize || 12) - Object.keys(d.pool).length), i = 0;
+      const mk = () => { const a = pool[i++]; if (!a) return null; return { uid: 'bot:' + a, nick: 'бот ' + NICKS[a], avatar: '', acc: a }; };
+      for (const x of ['A', 'B']) if (!d.cap[x] && d.status !== 'reg' && !d.imm) {
+        const ex = Object.values(d.pool).find(p => isBot(p) && !teamOf(d, p.uid));
+        if (ex) { d.cap[x] = { uid: ex.uid, nick: ex.nick, avatar: '', acc: ex.acc }; ex.ready = true; continue; }
+        const bt = mk(); if (!bt) break; d.cap[x] = bt; d.pool[bt.uid] = { ...bt, ready: true, at: Date.now() }; need = Math.max(0, need - 1);
+      }
+      while (need-- > 0) { const bt = mk(); if (!bt) break; d.pool[bt.uid] = { ...bt, ready: d.status !== 'reg', at: Date.now() + i }; }
+      return null;
+    }
+    case 'unbots':
+      if (!isAdmin(u)) return 'Ботов убирает только админ';
+      for (const uid of Object.keys(d.pool)) if (uid.startsWith('bot:') && !teamOf(d, uid)) delete d.pool[uid];
+      for (const x of ['A', 'B']) if (isBot(d.cap[x]) && d.status !== 'pdraft' && d.status !== 'draft') { delete d.pool[d.cap[x].uid]; d.cap[x] = null; }
+      return null;
     case 'open':
       if (!isHost) return 'Лобби открывает хост';
       if (d.status !== 'reg') return 'Лобби уже открыто';
@@ -674,7 +697,7 @@ const flagsPub = () => ({ streamers: Object.fromEntries(Object.entries(admin.str
 // Люди, которых админ видел на сайте: из всех комнат
 function knownPeople() {
   const m = new Map();
-  const add = (x, at) => { if (!x || !x.uid) return; const o = m.get(x.uid) || { uid: x.uid, nick: x.nick, avatar: x.avatar || '', acc: x.acc || null, at: 0 }; o.nick = x.nick || o.nick; o.avatar = x.avatar || o.avatar; o.acc = x.acc || o.acc; o.at = Math.max(o.at, at || 0); m.set(x.uid, o); };
+  const add = (x, at) => { if (!x || !x.uid || String(x.uid).startsWith('bot:')) return; const o = m.get(x.uid) || { uid: x.uid, nick: x.nick, avatar: x.avatar || '', acc: x.acc || null, at: 0 }; o.nick = x.nick || o.nick; o.avatar = x.avatar || o.avatar; o.acc = x.acc || o.acc; o.at = Math.max(o.at, at || 0); m.set(x.uid, o); };
   for (const R of rooms.values()) { const d = R.d; for (const p of Object.values(d.pool || {})) add(p, p.at || d.updatedAt); for (const t of ['A', 'B']) add(d.cap[t], d.updatedAt); for (const c of R.clients) add(c.u, Date.now()); add({ uid: d.host, nick: d.hostNick }, d.createdAt); }
   for (const a of new Set([...Object.keys(NICKS), ...Object.keys(admin.nicks || {})].map(Number))) { const uid = 's:' + (BigInt(a) + STEAM_BASE).toString(); if (![...m.values()].some(x => x.acc === a)) m.set(uid, { uid, nick: '', avatar: '', acc: a, at: 0 }); }
   const out = [...m.values()].map(x => ({ ...x, siteNick: nickOf(x.acc), nick: nickOf(x.acc) || x.nick }));
@@ -713,10 +736,10 @@ const NICKS = {
   196162289: 'аккбаер',
   1190717815: 'драчила',
 };
-const nickOf = acc => { const a = Number(acc); if (!a) return ''; return (admin.nicks && admin.nicks[a]) || NICKS[a] || ''; };
+const nickOf = acc => { const a = mainAcc(acc); if (!a) return ''; return (admin.nicks && admin.nicks[a]) || NICKS[a] || ''; };
 const STEAM_BASE = 76561197960265728n;
 const accOfUid = uid => { const m = /^s:(\d{17})$/.exec(String(uid || '')); if (!m) return 0; try { return Number(BigInt(m[1]) - STEAM_BASE); } catch (e) { return 0; } };
-const withNick = x => (x && x.acc && nickOf(x.acc) ? { ...x, nick: nickOf(x.acc) } : x);
+const withNick = x => (x && x.acc && !String(x.uid || '').startsWith('bot:') && nickOf(x.acc) ? { ...x, nick: nickOf(x.acc) } : x);
 /* ---------- Сохранение ---------- */
 const ROOMS_FILE = path.join(DATA_DIR, 'rooms.json');
 let saveT = null;
@@ -753,7 +776,7 @@ const RC_MS = Number(process.env.RC_MS) || 120e3;
 function openReg(d) {
   const now = Date.now();
   d.status = 'gather'; d.rc = { at: now, until: now + RC_MS, done: false };
-  for (const p of Object.values(d.pool || {})) if (!teamOf(d, p.uid)) p.ready = false;
+  for (const p of Object.values(d.pool || {})) if (!teamOf(d, p.uid)) p.ready = String(p.uid).startsWith('bot:');
 }
 // Свободные места в основе занимают готовые игроки из следующей параллельной игры (по времени записи)
 function fillFromAlt(R) {
@@ -894,7 +917,10 @@ const gzCache = new Map();
    Источник: Deadlock API. Кастомные игры (match_mode 2) ищутся в истории известных игроков;
    «наша» игра — где не меньше STATS_MIN_KNOWN известных игроков (или матч привязан к комнате через бота).
    Базы данных нет: после перезапуска история собирается заново из API. */
-const SEED_ACCS = [1353763054, 101236355, 760465647, 1793670006, 480939766, 350674800, 1389015277, 1106190548, 108429065, 1042887739];
+const SEED_ACCS = [1353763054, 101236355, 760465647, 1793670006, 480939766, 350674800, 1389015277, 1106190548, 108429065, 1042887739, 1020635607];
+// Твинки одного человека: их кастомки засчитываются основному аккаунту { твинк: основной }
+const MERGE = { 1793670006: 350674800, 1020635607: 350674800 }; // всё — «теневой)))»
+const mainAcc = a => MERGE[Number(a)] || Number(a) || 0;
 const STATS_MIN_KNOWN = 4;
 const known = new Set(SEED_ACCS);
 const metaSum = new Map();   // match_id -> сводка (наша или нет)
@@ -916,14 +942,14 @@ function summarize(mi) {
   const bySlot = {}; for (const p of P) bySlot[p.player_slot] = p;
   const players = P.map(p => {
     const st = Array.isArray(p.stats) && p.stats.length ? p.stats[p.stats.length - 1] : {};
-    return { acc: Number(p.account_id) || 0, team: p.team, hero: p.hero_id, k: p.kills | 0, d: p.deaths | 0, a: p.assists | 0,
+    return { acc: mainAcc(p.account_id), team: p.team, hero: p.hero_id, k: p.kills | 0, d: p.deaths | 0, a: p.assists | 0,
       nw: p.net_worth | 0, dmg: st.player_damage | 0, heal: (st.player_healing | 0), lh: p.last_hits | 0, lvl: p.level | 0, mvp: Number(p.mvp_rank) || 0 };
   });
   const kv = {};
   for (const p of P) for (const dd of (p.death_details || [])) {
     const k = bySlot[dd.killer_player_slot];
     if (!k || !k.account_id || k.team === p.team) continue;
-    const key = k.account_id + '>' + p.account_id; kv[key] = (kv[key] || 0) + 1;
+    const key = mainAcc(k.account_id) + '>' + mainAcc(p.account_id); kv[key] = (kv[key] || 0) + 1;
   }
   return { id: Number(mi.match_id), start: Number(mi.start_time) || 0, dur: Number(mi.duration_s) || 0, win: mi.winning_team, mode: mi.match_mode, players, kv };
 }
@@ -1158,7 +1184,7 @@ async function handle(req, res) {
   }
   sm = /^\/api\/stats\/player\/(\d{1,10})$/.exec(p);
   if (sm && M === 'GET') {
-    const acc = Number(sm[1]);
+    const acc = mainAcc(sm[1]);
     const list = ourMatches().filter(s => s.players.some(x => x.acc === acc));
     const me = playerAgg(list)[acc] || { acc, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, mvp: 0, top3: 0, heroes: {} };
     const opp = new Set(), mates = {};
@@ -1242,7 +1268,7 @@ async function handle(req, res) {
     }
     if (m[2] === '/botlobby' && M === 'POST') {
       const isCapU = ['A', 'B'].some(t => R.d.cap[t] && R.d.cap[t].uid === u.uid);
-      if (R.d.host !== u.uid && !isCapU) return send(res, 403, { error: 'Лобби через бота создаёт хост или капитан' });
+      if ((R.d.host !== u.uid && !isAdmin(u)) && !isCapU) return send(res, 403, { error: 'Лобби через бота создаёт хост или капитан' });
       if (R.d.status !== 'done') return send(res, 400, { error: 'Сначала закончите драфт' });
       if (R.d.party && Date.now() - R.d.party.at < 14 * 60e3) return send(res, 400, { error: 'Лобби уже создано, код: ' + R.d.lobby.code });
       if (limited('bot:' + R.d.code, 60000)) return send(res, 429, { error: 'Подождите минуту' });
@@ -1255,7 +1281,7 @@ async function handle(req, res) {
       const b = await readBody(req);
       if (isBanned(u) && b.type !== 'leave' && b.type !== 'pleave') return send(res, 403, { error: 'Вы заблокированы на сайте' });
       if (b.type === 'delete') {
-        if (R.d.host !== u.uid) return send(res, 403, { error: 'Удалить комнату может только хост' });
+        if ((R.d.host !== u.uid && !isAdmin(u))) return send(res, 403, { error: 'Удалить комнату может только хост' });
         clearTimeout(R.tm);
         broadcast(R, 'deleted');
         rooms.delete(R.d.code);
@@ -1274,7 +1300,7 @@ async function handle(req, res) {
         }
       }
       if (b.type === 'pstart' && R.d.imm && R.d.status === 'gather') {
-        if (R.d.host !== u.uid) return send(res, 400, { error: 'Выбор игроков запускает хост' });
+        if ((R.d.host !== u.uid && !isAdmin(u))) return send(res, 400, { error: 'Выбор игроков запускает хост' });
         if (R.immBusy) return send(res, 429, { error: 'Уже назначаем капитанов' });
         R.immBusy = true;
         let e0;
@@ -1289,7 +1315,7 @@ async function handle(req, res) {
     }
     if (m[2] === '/rematch' && M === 'POST') {
       const d = R.d;
-      if (d.host !== u.uid) return send(res, 403, { error: 'Реванш создаёт хост' });
+      if (d.host !== u.uid && !isAdmin(u)) return send(res, 403, { error: 'Реванш создаёт хост' });
       if (d.next && rooms.has(d.next)) return send(res, 200, { code: d.next });
       const pool = {};
       for (const [k, p] of Object.entries(d.pool || {})) pool[k] = { ...p, ready: false };
