@@ -483,9 +483,15 @@ function act(R, u, b) {
       if (d.status !== 'wait' && d.status !== 'gather') return 'Драфт уже идёт';
       if (d.imm && d.status === 'gather') return 'В Immortal Draft сначала выбор игроков';
       d.status = 'draft'; d.turnAt = Date.now(); return null;
-    case 'coin':
-      if (!isHost || !(pdOn(d) ? d.status === 'gather' || d.status === 'reg' : d.status === 'wait')) return 'Монетку бросает хост до старта';
-      d.flip = crypto.randomInt(2) === 1; return null;
+    case 'coin': {
+      if (!isHost || !(d.status === 'wait' || (pdOn(d) && (d.status === 'gather' || d.status === 'reg')))) return 'Монетку бросает хост до начала драфта героев';
+      if (d.coin && Date.now() < d.coin.at + 3400) return 'Монетка ещё летит';
+      d.flip = crypto.randomInt(2) === 1;
+      // Монетка определяет, кто получает первый пик героя (вся очередь драфта героев зеркалится)
+      const fp = eseq(d).find(x => x[0] === 'p') || eseq(d)[0] || 'pA';
+      d.coin = { team: fp[1], at: Date.now(), n: ((d.coin && d.coin.n) || 0) + 1 };
+      return null;
+    }
     case 'lock': {
       if (d.status !== 'draft') return 'Драфт сейчас не идёт';
       if (Number(b.step) !== d.acts.length) return 'Этот ход уже сделан';
