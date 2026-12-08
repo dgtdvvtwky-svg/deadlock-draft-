@@ -562,6 +562,7 @@ function shell() {
    <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div class="tbar" id="tbar" hidden></div>
+  <div id="pairsC" hidden></div>
   <div id="regC" hidden></div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -629,7 +630,7 @@ function teamHTML(t) {
     const mem = teamUids(t).map(pcard).filter(Boolean), size = (room.pd && room.pd.size) || 6, pc = pcur();
     roster = `<div class="picks"><div class="lbl">Состав ${mem.length}/${size}</div>${Array.from({ length: size }, (_, i) => {
       const p = mem[i];
-      if (p) { if (p.acc) loadStats(p.acc); return `<div class="ps f mem">${avatar(p, 's') || '<span class="av s"></span>'}<span class="mn">${pnick(p)}${strB(p.acc, true)}${i === 0 && capOf(t) ? ' <span class="mu sm">капитан</span>' : ''}</span>${heroPool(p.acc)}</div>`; }
+      if (p) { if (p.acc) loadStats(p.acc); return `<div class="ps f mem">${avatar(p, 's') || '<span class="av s"></span>'}<span class="mn">${pnick(p)}${strB(p.acc, true)}${i === 0 && capOf(t) ? ' <span class="mu sm">капитан</span>' : ''}${pairOf(t, p.uid) ? ' <span class="ptag" title="Пара игры">пара</span>' : ''}</span>${heroPool(p.acc)}</div>`; }
       return `<div class="ps mem${pc === t && i === mem.length ? ' nx' : ''}"><span class="av s"></span><span class="mu sm">Игрок ${i + 1}</span></div>`;
     }).join('')}</div>`;
   }
@@ -706,6 +707,16 @@ function coinCheck() {
   coinSound(e);
   coinT = setTimeout(() => { const b = n.querySelector('.coin-x'); if (b) { b.disabled = false; b.focus(); } }, Math.max(0, 3250 - e * 1000));
   setTimeout(() => { if (document.body.contains(n)) { n.classList.add('out'); setTimeout(() => n.remove(), 400); } }, Math.max(0, 8000 - e * 1000)); // само закроется
+}
+/* ---------- пары игры: по два случайных игрока из каждой команды ---------- */
+let pairsSeen = '';
+const pairOf = (t, uid) => !!(room && room.pairs && (room.pairs[t] || []).includes(uid));
+function pairsHTML() {
+  const P = room && room.pairs;
+  if (!P || !pdOn() || !['wait', 'draft', 'done'].includes(room.status)) return '';
+  const who = uid => poolL().find(p => p.uid === uid) || ['A', 'B'].map(capOf).find(c => c && c.uid === uid) || { nick: '?' };
+  const side = t => (P[t] && P[t].length === 2 ? `<div class="pr" style="--tc:${tc(t)}"><span class="lbl">Пара · ${esc(tname(t))}</span><span class="prn">${P[t].map(uid => { const x = who(uid); return `<span class="prp">${avatar(x, 's') || '<span class="av s"></span>'}<b>${esc(x.nick)}</b></span>`; }).join('<i>+</i>')}</span></div>` : '');
+  return `<div class="pairs"><span class="prh">Пары игры</span>${side('A')}${side('B')}${isHost() && room.status !== 'done' ? '<button class="ghost small" data-a="pairs">Перебросить</button>' : ''}</div>`;
 }
 // Закреплённая полоса хода с таймером: видна всегда, даже когда листаешь героев или игроков
 function tbarHTML() {
@@ -922,6 +933,8 @@ function render() {
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
   coinCheck();
   const tb = tbarHTML(); $('tbar').innerHTML = tb; $('tbar').hidden = !tb;
+  const ph = pairsHTML(); if ($('pairsC').innerHTML !== ph) $('pairsC').innerHTML = ph; $('pairsC').hidden = !ph;
+  if (ph && room.pairs) { const k = code + ':' + room.pairs.n; if (pairsSeen !== k) { pairsSeen = k; if (Date.now() + offset - room.pairs.at < 15e3) { const el = $('pairsC').firstElementChild; if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); } } } }
   const isReg = room.status === 'reg';
   $('regC').hidden = !isReg; B.hidden = isReg;
   if (isReg) { $('regC').innerHTML = regHTML(); return; }
@@ -1040,6 +1053,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'bots') { const j = await act({ type: 'bots' }); if (!j.error) toast('Боты добавлены: за ботов-капитанов ходите вы'); }
   else if (a === 'unbots') act({ type: 'unbots' });
+  else if (a === 'pairs') act({ type: 'pairs' });
   else if (a === 'takstop') takStop();
   else if (a === 'tsclose') closeTakStop();
   else if (a === 'pready') { closeTakStop(); if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
