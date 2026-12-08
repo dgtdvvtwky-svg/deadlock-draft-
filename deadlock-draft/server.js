@@ -366,8 +366,14 @@ function reserveSet(d) {
   return out;
 }
 const availPlayers = d => { const rs = reserveSet(d); return Object.values(d.pool || {}).filter(p => p.ready && !teamOf(d, p.uid) && !rs.has(p.uid)); };
+// Пары игры: в каждой команде случайно выбираются два игрока, которые играют этот матч в паре
+function makePairs(d) {
+  const pick2 = t => { const a = teamUids(d, t).slice(); for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a.slice(0, 2); };
+  const A = pick2('A'), B = pick2('B');
+  d.pairs = A.length === 2 || B.length === 2 ? { A: A.length === 2 ? A : [], B: B.length === 2 ? B : [], at: Date.now(), n: ((d.pairs && d.pairs.n) || 0) + 1 } : null;
+}
 function pdMaybeEnd(d) {
-  if (d.status === 'pdraft' && (d.pd.picks.length >= pseq(d).length || !availPlayers(d).length)) { d.status = 'wait'; d.turnAt = 0; }
+  if (d.status === 'pdraft' && (d.pd.picks.length >= pseq(d).length || !availPlayers(d).length)) { d.status = 'wait'; d.turnAt = 0; makePairs(d); }
 }
 
 function newCode() {
@@ -647,7 +653,11 @@ function act(R, u, b) {
     case 'pend':
       if (!isHost) return 'Закончить выбор может хост';
       if (d.status !== 'pdraft' && d.status !== 'gather') return 'Сейчас не выбор игроков';
-      d.status = 'wait'; d.turnAt = 0; return null;
+      d.status = 'wait'; d.turnAt = 0; makePairs(d); return null;
+    case 'pairs':
+      if (!isHost) return 'Пары перебрасывает хост';
+      if (!pdOn(d) || !['wait', 'draft', 'done'].includes(d.status)) return 'Пары появляются, когда команды собраны';
+      makePairs(d); return d.pairs ? null : 'В командах меньше двух игроков';
     case 'names':
       if (!isHost || d.status !== 'wait') return 'Названия меняет хост до старта';
       d.names = { A: clean(b.A, 40) || d.names.A, B: clean(b.B, 40) || d.names.B }; return null;
