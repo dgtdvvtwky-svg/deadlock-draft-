@@ -338,7 +338,7 @@ function paintProfile() {
 }
 
 /* ---------- админ-панель ---------- */
-let AD = null, adQ = '', adStrEdit = '', adBanArm = '', adNickEdit = '';
+let AD = null, adQ = '', adStrEdit = '', adBanArm = '', adNickEdit = '', adCloseArm = 0;
 const STEAM64 = 76561197960265728n;
 function accFromQuery(q) {
   const t = String(q || '').trim();
@@ -402,6 +402,8 @@ function paintAdmin() {
     <div class="adside">
       <div class="card"><h2>Заблокированы · ${bans.length}</h2>${bans.length ? bans.map(([k, b]) => `<div class="adrow isban"><span class="adn"><b>${esc(b.nick || (b.acc ? 'игрок ' + b.acc : 'гость'))}</b> ${b.acc ? `<a href="/p/${b.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость</span>'}<span class="mu sm"> · ${esc(new Date(b.at).toLocaleDateString('ru-RU'))}</span></span><span class="adb"><button class="small" data-a="adban" data-acc="${b.acc || ''}" data-uid="${esc(b.uid || '')}" data-on="0">Разбанить</button></span></div>`).join('') : '<p class="mu">Никто не заблокирован.</p>'}
         <span class="mu sm">Заблокированный не может создавать комнаты, записываться, становиться капитаном и занимать слоты. Смотреть сайт он может.</span></div>
+      ${me.admin ? `<div class="card"><h2>Комнаты</h2><p class="mu sm">Закрывает все комнаты на сайте: регистрации, сборы, драфты и лобби. Всех, кто в них сидит, вернёт на главную. Отменить нельзя.</p>
+        <div class="btns"><button class="small danger" data-a="closeall">${adCloseArm > Date.now() ? 'Точно закрыть все?' : 'Закрыть все открытые комнаты'}</button></div></div>` : ''}
       <div class="card"><h2>Админы · ${Object.keys(st.mods || {}).length}</h2>${Object.keys(st.mods || {}).length ? Object.entries(st.mods).sort((a, b) => b[1].at - a[1].at).map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> <a href="/p/${a}" data-link class="sm">профиль</a></span><span class="adb">${me.admin ? `<button class="small ghost" data-a="admod" data-acc="${a}" data-on="0">Снять</button>` : ''}</span></div>`).join('') : '<p class="mu">Кроме вас, админов нет.</p>'}
         <span class="mu sm">Админы могут менять ники, банить и выдавать статус стримера. Выдавать админку может только владелец сайта.</span></div>
       <div class="card"><h2>Стримеры · ${strs.length}</h2>${strs.length ? strs.map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> ${strB(Number(a))} ${safeUrl(x.url) ? `<a class="sm" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : '<span class="mu sm">без ссылки</span>'}</span><span class="adb"><button class="small ghost" data-a="adstroff" data-acc="${a}">Снять</button></span></div>`).join('') : '<p class="mu">Стримеров пока нет.</p>'}
@@ -1081,6 +1083,13 @@ document.addEventListener('click', async e => {
     adBanArm = '';
     const j = await adminAct('/api/admin/ban', { acc, uid, nick: b.dataset.nick || '', on });
     if (j) toast(on ? 'Игрок заблокирован на сайте' : 'Блокировка снята');
+  }
+  else if (a === 'closeall') {
+    if (adCloseArm <= Date.now()) { adCloseArm = Date.now() + 4000; paintAdmin(); setTimeout(() => { if (view === 'admin' && AD) paintAdmin(); }, 4100); return; }
+    adCloseArm = 0;
+    const j = await api('/api/admin/closeall', {});
+    if (j.error) { toast(j.error); return; }
+    paintAdmin(); toast(j.closed ? 'Закрыто комнат: ' + j.closed : 'Открытых комнат не было');
   }
   else if (a === 'admod') { const on = b.dataset.on === '1'; const j = await adminAct('/api/admin/mod', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', on }); if (j) toast(on ? 'Админка выдана' : 'Админка снята'); }
   else if (a === 'adnickset') { adNickEdit = b.dataset.k; adStrEdit = ''; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); const i = document.querySelector('.adl .adb input'); if (i) { i.focus(); i.select(); } }
