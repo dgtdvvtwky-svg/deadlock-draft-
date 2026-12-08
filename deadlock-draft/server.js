@@ -1144,6 +1144,13 @@ async function handle(req, res) {
       saveAdmin();
       return send(res, 200, { ok: true, state: admin });
     }
+    if (p === '/api/admin/closeall' && M === 'POST') {
+      if (!isAdmin(u)) return send(res, 403, { error: 'Закрыть все комнаты может только владелец сайта' });
+      let n = 0;
+      for (const R of [...rooms.values()]) { clearTimeout(R.tm); broadcast(R, 'deleted'); rooms.delete(R.d.code); n++; }
+      saveSoon();
+      return send(res, 200, { ok: true, closed: n, state: admin });
+    }
     if (p === '/api/admin/restore' && M === 'POST') {
       if (!isAdmin(u)) return send(res, 200, { ok: true, restored: false, state: admin });
       const a = cleanAdmin(b.state);
