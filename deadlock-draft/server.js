@@ -580,6 +580,35 @@ function act(R, u, b) {
       d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now() };
       return null;
     }
+    case 'adjoin': {
+      // Владелец сайта записывает игрока сам и занимает ему место (готовность засчитана)
+      if (!isAdmin(u)) return 'Записывать игроков может только владелец сайта';
+      if (!pdOn(d)) return 'В этой комнате нет выбора игроков';
+      if (!['reg', 'gather', 'wait', 'pdraft'].includes(d.status)) return 'Записать можно до начала драфта героев';
+      const q = String(b.q || '').trim().slice(0, 120);
+      if (!q) return 'Укажите ник, ID или ссылку на Steam или StatLocker';
+      let acc = 0, m;
+      if ((m = /(?:profiles\/|^)(7656\d{13})/.exec(q))) acc = Number(BigInt(m[1]) - STEAM_BASE);
+      else if ((m = /profile\/(\d{1,10})/.exec(q) || /^(\d{3,10})$/.exec(q))) acc = Number(m[1]);
+      if (!acc) {
+        const lq = q.toLowerCase();
+        const known = new Map();
+        for (const [a, n] of Object.entries(NICKS)) known.set(Number(a), n);
+        for (const [a, n] of Object.entries(admin.nicks || {})) known.set(Number(a), n);
+        for (const [a, x] of pnames) if (x && x.n && !known.has(a)) known.set(a, x.n);
+        const hit = [...known].filter(([, n]) => String(n).toLowerCase() === lq);
+        if (hit.length === 1) acc = hit[0][0];
+        else if (hit.length > 1) return 'Под этим ником несколько игроков: укажите ID или ссылку';
+      }
+      const uid = acc ? 's:' + (BigInt(acc) + STEAM_BASE).toString() : 'a:' + crypto.randomBytes(6).toString('base64url');
+      if (d.pool[uid] || teamOf(d, uid)) return 'Этот игрок уже записан';
+      if (Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
+      const pn = acc ? pnames.get(acc) : null;
+      const nick = (acc && nickOf(acc)) || (pn && pn.n) || (acc ? 'игрок ' + acc : clean(q, 24));
+      d.pool[uid] = { uid, nick: clean(nick, 24) || 'Игрок', avatar: httpsUrl(pn && pn.av), acc: acc || null, ready: d.status !== 'reg', at: Date.now(), byAdmin: true };
+      if (d.movedTo) delete d.movedTo[uid];
+      return null;
+    }
     case 'pready': {
       if (!pdOn(d)) return 'В этой комнате нет выбора игроков';
       if (!u.nick) return 'Сначала укажите ник';
@@ -790,7 +819,7 @@ const RC_MS = Number(process.env.RC_MS) || 120e3;
 function openReg(d) {
   const now = Date.now();
   d.status = 'gather'; d.rc = { at: now, until: now + RC_MS, done: false };
-  for (const p of Object.values(d.pool || {})) if (!teamOf(d, p.uid)) p.ready = String(p.uid).startsWith('bot:');
+  for (const p of Object.values(d.pool || {})) if (!teamOf(d, p.uid)) p.ready = String(p.uid).startsWith('bot:') || !!p.byAdmin;
 }
 // Свободные места в основе занимают готовые игроки из следующей параллельной игры (по времени записи)
 function fillFromAlt(R) {
