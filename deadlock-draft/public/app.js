@@ -565,6 +565,7 @@ function shell() {
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div class="tbar" id="tbar" hidden></div>
   <div id="pairsC" hidden></div>
+  <div id="adregC" hidden></div>
   <div id="regC" hidden></div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -720,6 +721,22 @@ function pairsHTML() {
   const side = t => (P[t] && P[t].length === 2 ? `<div class="pr" style="--tc:${tc(t)}"><span class="lbl">Пара · ${esc(tname(t))}</span><span class="prn">${P[t].map(uid => { const x = who(uid); return `<span class="prp">${avatar(x, 's') || '<span class="av s"></span>'}<b>${esc(x.nick)}</b></span>`; }).join('<i>+</i>')}</span></div>` : '');
   return `<div class="pairs"><span class="prh">Пары игры</span>${side('A')}${side('B')}${isHost() && room.status !== 'done' ? '<button class="ghost small" data-a="pairs">Перебросить</button>' : ''}</div>`;
 }
+/* ---------- владелец записывает игроков сам ---------- */
+let ADN = null;
+function adregShow() {
+  const el = $('adregC'); if (!el) return;
+  const on = !!(me.admin && room && pdOn() && ['reg', 'gather', 'wait', 'pdraft'].includes(room.status));
+  el.hidden = !on;
+  if (!on || el.firstElementChild) return;
+  el.innerHTML = `<div class="adreg"><span class="lbl">Записать игрока</span><input id="adregq" list="adregl" autocomplete="off" placeholder="Ник, ID или ссылка на Steam / StatLocker"><datalist id="adregl"></datalist><button class="small pri" data-a="adreg">Записать и занять место</button></div>`;
+  if (!ADN) { ADN = []; api('/api/admin').then(j => { ADN = [...new Set((j.people || []).map(x => x.nick).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')); const dl = $('adregl'); if (dl) dl.innerHTML = ADN.map(n => `<option value="${esc(n)}">`).join(''); }); }
+  else { const dl = $('adregl'); if (dl) dl.innerHTML = ADN.map(n => `<option value="${esc(n)}">`).join(''); }
+}
+async function adregDo() {
+  const i = $('adregq'); if (!i || !i.value.trim()) { toast('Введите ник, ID или ссылку'); return; }
+  const j = await act({ type: 'adjoin', q: i.value.trim() });
+  if (!j.error) { toast('Записан: ' + i.value.trim()); i.value = ''; i.focus(); }
+}
 // Закреплённая полоса хода с таймером: видна всегда, даже когда листаешь героев или игроков
 function tbarHTML() {
   let t, lbl, what, mine;
@@ -872,7 +889,7 @@ function poolHTML() {
     const d = sd(p.acc), t = teamOf(p.uid);
     const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Сверх состава ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём подтверждения</span>' : '<span class="mu">Не готов</span>');
     const action = !t && able && p.ready && !p.reserve ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
-    const nm = nickB(p);
+    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '');
     const st = d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : '';
     return `<div class="prow ${t ? 'in' : p.ready ? '' : 'nr'}">
       <div class="pc"><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'в сети' : 'не в сети'}"></i></span><span class="pnm">${nm}${p.uid === me.uid ? '<span class="mu sm">вы</span>' : ''}</span></div>
@@ -905,7 +922,7 @@ function regHTML() {
     n++;
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc);
-    const nm = nickB(p);
+    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '');
     rows += `<div class="rgrow"><span class="rgn">${n}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span>
       <span class="rgnm">${nm}${p.uid === me.uid ? ' <span class="mu sm">вы</span>' : ''}</span>
       <span class="prk">${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</span>
@@ -933,7 +950,7 @@ function render() {
   turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
-  coinCheck();
+  coinCheck(); adregShow();
   const tb = tbarHTML(); $('tbar').innerHTML = tb; $('tbar').hidden = !tb;
   const ph = pairsHTML(); if ($('pairsC').innerHTML !== ph) $('pairsC').innerHTML = ph; $('pairsC').hidden = !ph;
   if (ph && room.pairs) { const k = code + ':' + room.pairs.n; if (pairsSeen !== k) { pairsSeen = k; if (Date.now() + offset - room.pairs.at < 15e3) { const el = $('pairsC').firstElementChild; if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); } } } }
@@ -1056,6 +1073,7 @@ document.addEventListener('click', async e => {
   else if (a === 'bots') { const j = await act({ type: 'bots' }); if (!j.error) toast('Боты добавлены: за ботов-капитанов ходите вы'); }
   else if (a === 'unbots') act({ type: 'unbots' });
   else if (a === 'pairs') act({ type: 'pairs' });
+  else if (a === 'adreg') adregDo();
   else if (a === 'takstop') takStop();
   else if (a === 'tsclose') closeTakStop();
   else if (a === 'pready') { closeTakStop(); if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
@@ -1128,6 +1146,7 @@ document.addEventListener('submit', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && sel && canAct() && !/INPUT|SELECT|TEXTAREA|BUTTON|A/.test((document.activeElement && document.activeElement.tagName) || '')) { e.preventDefault(); lock(sel); }
+  if (e.key === 'Enter' && e.target && e.target.id === 'adregq') { e.preventDefault(); adregDo(); }
   if (e.key === 'Enter' && e.target && /^adn_/.test(e.target.id || '')) { const sb = e.target.parentElement.querySelector('[data-a="adnicksave"]'); if (sb) sb.click(); }
   if (e.key === 'Escape') { closeTakStop(); $('modal').hidden = true; const cx = document.querySelector('.coin-x'); if (cx && !cx.disabled) closeCoin(); }
 });
