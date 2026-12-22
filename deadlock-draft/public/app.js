@@ -73,7 +73,17 @@ function heroPool(acc) {
 }
 /* ---------- стримеры (статус ставит админ) ---------- */
 let FLAGS = { streamers: {} };
-function loadFlags() { api('/api/flags').then(j => { if (j && j.streamers) { FLAGS = j; if (view === 'room') render(); } }); }
+function loadFlags() { api('/api/flags').then(j => { if (j && j.streamers) { FLAGS = j; paintAnn(); if (view === 'room') render(); } }); }
+/* объявление от админов: полоса под шапкой на всех страницах, можно скрыть */
+function paintAnn() {
+  const a = FLAGS && FLAGS.ann; let el = $('annbar');
+  let hid = ''; try { hid = localStorage.getItem('annx') || ''; } catch (e) { /* нет хранилища */ }
+  if (!a || !a.text || hid === String(a.at)) { if (el) el.remove(); return; }
+  const bar = document.querySelector('body>.bar'); if (!bar) return;
+  if (!el) { el = document.createElement('div'); el.id = 'annbar'; el.className = 'annbar'; bar.insertAdjacentElement('afterend', el); }
+  const h = `<span class="annic" aria-hidden="true">★</span><span class="annt">${esc(a.text)}${safeUrl(a.url) ? ` <a href="${esc(a.url)}" target="_blank" rel="noopener">Подробнее</a>` : ''}</span><button class="annx" data-a="annx" data-at="${Number(a.at)}" aria-label="Скрыть объявление">×</button>`;
+  if (el.innerHTML !== h) el.innerHTML = h;
+}
 const LIVE_ICON = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><circle cx="8" cy="8" r="2.4" fill="currentColor"/><path d="M4.2 4.2a5.4 5.4 0 0 0 0 7.6M11.8 4.2a5.4 5.4 0 0 1 0 7.6M2.3 2.3a8 8 0 0 0 0 11.4M13.7 2.3a8 8 0 0 1 0 11.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
 function strB(acc, small) {
   const x = acc && FLAGS.streamers && FLAGS.streamers[acc];
@@ -338,6 +348,7 @@ function paintProfile() {
 }
 
 /* ---------- админ-панель ---------- */
+const banOn = b => !!(b && (!b.until || b.until > Date.now()));
 let AD = null, adQ = '', adStrEdit = '', adBanArm = '', adNickEdit = '', adCloseArm = 0;
 const STEAM64 = 76561197960265728n;
 function accFromQuery(q) {
@@ -358,6 +369,28 @@ function syncAdmin() {
     loadFlags();
   });
 }
+/* копия комнат в браузере владельца: после перезапуска сервера (обновление, сон) он вернёт их на сайт */
+function roomsLocal() { try { return JSON.parse(localStorage.getItem('dlk_rooms') || 'null'); } catch (e) { return null; } }
+async function roomsBackup() {
+  const j = await api('/api/admin/rooms'); if (!j || !Array.isArray(j.rooms)) return null;
+  try { localStorage.setItem('dlk_rooms', JSON.stringify({ at: j.at, boot: j.boot, rooms: j.rooms })); } catch (e) { /* мало места */ }
+  if (view === 'admin' && AD) paintAdmin();
+  return j;
+}
+async function roomsRestore(manual) {
+  const loc = roomsLocal(); let n = 0;
+  if (loc && Array.isArray(loc.rooms) && loc.rooms.length) {
+    const cur = await api('/api/admin/rooms');
+    if (cur && cur.boot && (manual || (cur.boot !== loc.boot && Date.now() - loc.at < 6 * 3600e3))) {
+      const r = await api('/api/admin/rooms', { at: Math.min(loc.at, cur.boot - 1), rooms: loc.rooms });
+      n = (r && r.restored) || 0;
+      if (n && !manual) toast('Сервер перезапускался: вернули комнат ' + n);
+      if (n && view === 'home') loadList();
+    }
+  }
+  await roomsBackup();
+  return n;
+}
 function keepAdmin(st) { if (!st) return; if (AD) AD.state = st; try { localStorage.setItem('dlk_admin', JSON.stringify(st)); } catch (e) { /* нет хранилища */ } loadFlags(); }
 async function adminView() {
   if (!me.admin && !me.mod) { $('app').innerHTML = stTop('Админ-панель') + '<div class="card"><p class="mu">Эта страница только для админа. Войдите через Steam под аккаунтом админа.</p></div>'; return; }
@@ -367,17 +400,19 @@ async function adminView() {
   AD = j; if (me.admin) syncAdmin(); paintAdmin();
 }
 function adRow(x) {
-  const st = AD.state, key = x.acc ? 'a:' + x.acc : 'u:' + x.uid, ban = st.bans[key], str = x.acc && st.streamers[x.acc];
+  const st = AD.state, key = x.acc ? 'a:' + x.acc : 'u:' + x.uid, ban = banOn(st.bans[key]) ? st.bans[key] : null, str = x.acc && st.streamers[x.acc];
   const nick = x.nick || x.steamName || (x.acc ? 'игрок ' + x.acc : 'гость');
   const id = x.acc ? `<a href="/p/${x.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость без Steam</span>';
   const nid = 'adn_' + key.replace(/[^\w]/g, '_');
   const nickEd = adNickEdit === key && x.acc ? `<input id="${esc(nid)}" placeholder="Ник на сайте (пусто — как в Steam)" value="${esc(x.siteNick || '')}" maxlength="24"><button class="small pri" data-a="adnicksave" data-acc="${x.acc}" data-src="${esc(nid)}">Сохранить</button><button class="small ghost" data-a="adnickcancel">Отмена</button>` : '';
   const edit = nickEd || adStrEdit === key ? `<input id="ads_${esc(key.replace(/[^\w]/g, '_'))}" placeholder="Ссылка на стрим (необязательно)" value="${esc(str ? str.url : '')}"><button class="small pri" data-a="adstrsave" data-acc="${x.acc}" data-nick="${esc(nick)}" data-src="ads_${esc(key.replace(/[^\w]/g, '_'))}">Сохранить</button>` : '';
+  const sk = key.replace(/[^\w]/g, '_');
+  const banF = adBanArm === key && !ban ? `<span class="banf"><input id="abr_${esc(sk)}" maxlength="120" placeholder="Причина (видна админам)"><select id="abd_${esc(sk)}" aria-label="Срок бана"><option value="1">на 1 день</option><option value="7">на неделю</option><option value="30">на месяц</option><option value="0" selected>навсегда</option></select><button class="small danger" data-a="adbango" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-nick="${esc(nick)}">Забанить</button><button class="small ghost" data-a="adbancancel">Отмена</button></span>` : '';
   return `<div class="adrow${ban ? ' isban' : ''}"><span class="avw">${safeUrl(x.avatar) ? `<img class="av s" src="${esc(x.avatar)}" alt="">` : '<span class="av s"></span>'}</span>
     <span class="adn"><b>${esc(nick)}</b>${x.steamName && x.steamName !== nick ? ` <span class="mu sm">Steam: ${esc(x.steamName)}</span>` : ''}${x.siteNick ? ' <span class="tag nk" title="Ник на сайте задан админом">ник на сайте</span>' : ''} ${id}${x.acc ? ` <span class="mu sm">ID ${x.acc}</span>` : ''}${ban ? ' <span class="tag ban">Бан</span>' : ''}${x.acc && st.mods && st.mods[x.acc] ? ' <span class="tag md">админ</span>' : ''}${str ? ' ' + strB(x.acc) : ''}</span>
-    <span class="adb">${nickEd || edit || `${x.acc ? `<button class="small ghost" data-a="adnickset" data-k="${esc(key)}">Ник</button>` : ''}${x.acc ? (str ? `<button class="small ghost" data-a="adstrset" data-k="${esc(key)}">Ссылка</button><button class="small ghost" data-a="adstroff" data-acc="${x.acc}">Снять стримера</button>` : `<button class="small" data-a="adstrset" data-k="${esc(key)}">Стример</button>`) : ''}
+    <span class="adb">${banF || nickEd || edit || `${x.acc ? `<button class="small ghost" data-a="adnickset" data-k="${esc(key)}">Ник</button>` : ''}${x.acc ? (str ? `<button class="small ghost" data-a="adstrset" data-k="${esc(key)}">Ссылка</button><button class="small ghost" data-a="adstroff" data-acc="${x.acc}">Снять стримера</button>` : `<button class="small" data-a="adstrset" data-k="${esc(key)}">Стример</button>`) : ''}
       ${me.admin && x.acc && x.acc !== me.acc && !ban ? (st.mods && st.mods[x.acc] ? `<button class="small ghost" data-a="admod" data-acc="${x.acc}" data-on="0">Снять админку</button>` : `<button class="small ghost" data-a="admod" data-acc="${x.acc}" data-nick="${esc(nick)}" data-on="1">Дать админку</button>`) : ''}
-      ${x.acc && (x.acc === me.acc || (st.mods && st.mods[x.acc])) ? '' : ban ? `<button class="small" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-on="0">Разбанить</button>` : `<button class="small danger" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-nick="${esc(nick)}" data-on="1">${adBanArm === key ? 'Точно забанить?' : 'Забанить'}</button>`}`}</span></div>`;
+      ${x.acc && (x.acc === me.acc || (st.mods && st.mods[x.acc])) ? '' : ban ? `<button class="small" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-on="0">Разбанить</button>` : `<button class="small danger" data-a="adban" data-acc="${x.acc || ''}" data-uid="${esc(x.uid || '')}" data-nick="${esc(nick)}" data-on="1">Забанить</button>`}`}</span></div>`;
 }
 function adList() {
   const q = adQ.trim().toLowerCase();
@@ -393,21 +428,34 @@ function adList() {
 }
 function paintAdmin() {
   const st = AD.state;
-  const bans = Object.entries(st.bans).sort((a, b) => b[1].at - a[1].at);
+  const bans = Object.entries(st.bans).filter(([, b]) => banOn(b)).sort((a, b) => b[1].at - a[1].at);
+  const dt = t => new Date(t).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const an = st.ann && st.ann.text && (!st.ann.until || st.ann.until > Date.now()) ? st.ann : null;
+  const log = (st.log || []).slice(-40).reverse();
+  const bk = roomsLocal();
   const strs = Object.entries(st.streamers).sort((a, b) => b[1].at - a[1].at);
   $('adv').innerHTML = `<div class="adgrid">
     <div class="card"><h2>Игроки</h2><input id="adq" placeholder="Ник, ID, ссылка на Steam или StatLocker" value="${esc(adQ)}" autocomplete="off">
       <span class="mu sm">Здесь все, кто сейчас есть в комнатах сайта. Игрока не из списка можно найти по ссылке на его Steam или StatLocker.</span>
       <div class="adl">${adList()}</div></div>
     <div class="adside">
-      <div class="card"><h2>Заблокированы · ${bans.length}</h2>${bans.length ? bans.map(([k, b]) => `<div class="adrow isban"><span class="adn"><b>${esc(b.nick || (b.acc ? 'игрок ' + b.acc : 'гость'))}</b> ${b.acc ? `<a href="/p/${b.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость</span>'}<span class="mu sm"> · ${esc(new Date(b.at).toLocaleDateString('ru-RU'))}</span></span><span class="adb"><button class="small" data-a="adban" data-acc="${b.acc || ''}" data-uid="${esc(b.uid || '')}" data-on="0">Разбанить</button></span></div>`).join('') : '<p class="mu">Никто не заблокирован.</p>'}
+      <div class="card"><h2>Заблокированы · ${bans.length}</h2>${bans.length ? bans.map(([k, b]) => `<div class="adrow isban"><span class="adn"><b>${esc(b.nick || (b.acc ? 'игрок ' + b.acc : 'гость'))}</b> ${b.acc ? `<a href="/p/${b.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость</span>'}<span class="mu sm"> · ${esc(new Date(b.at).toLocaleDateString('ru-RU'))} · ${b.until ? 'до ' + esc(dt(b.until)) : 'навсегда'}</span>${b.reason ? `<span class="mu sm banr">Причина: ${esc(b.reason)}</span>` : ''}</span><span class="adb"><button class="small" data-a="adban" data-acc="${b.acc || ''}" data-uid="${esc(b.uid || '')}" data-on="0">Разбанить</button></span></div>`).join('') : '<p class="mu">Никто не заблокирован.</p>'}
         <span class="mu sm">Заблокированный не может создавать комнаты, записываться, становиться капитаном и занимать слоты. Смотреть сайт он может.</span></div>
+      <div class="card"><h2>Объявление на сайте</h2>${an ? `<div class="note"><span><b>Сейчас висит:</b> ${esc(an.text)}${an.until ? ` <span class="mu sm">· до ${esc(dt(an.until))}</span>` : ''}</span></div>` : ''}
+        <input id="annt" maxlength="200" placeholder="Например: сегодня в 20:00 кастомка, запись открыта" value="${esc(an ? an.text : '')}">
+        <div class="two"><input id="annu" placeholder="Ссылка (необязательно)" value="${esc(an && an.url ? an.url : '')}"><select id="annd" aria-label="Сколько висит"><option value="1">1 день</option><option value="3">3 дня</option><option value="7">неделю</option><option value="0" selected>пока не уберу</option></select></div>
+        <div class="btns"><button class="small pri" data-a="annpub">${an ? 'Обновить' : 'Опубликовать'}</button>${an ? '<button class="small ghost" data-a="annoff">Убрать</button>' : ''}</div>
+        <span class="mu sm">Полоса под шапкой на всех страницах сайта. Каждый может её скрыть у себя, новое объявление покажется снова.</span></div>
+      ${me.admin ? `<div class="card"><h2>Копия комнат</h2><p class="mu sm">${bk && bk.rooms ? `В этом браузере сохранено комнат: <b>${bk.rooms.length}</b>, обновлено в ${esc(clock(bk.at))}.` : 'Копии пока нет.'} Пока сайт открыт у вас, копия обновляется раз в минуту. Если сервер перезапустится (обновление сайта или сон бесплатного сервера), при следующем заходе комнаты вернутся сами, включая регистрации.</p>
+        <div class="btns"><button class="small ghost" data-a="roomsback" ${bk && bk.rooms && bk.rooms.length ? '' : 'disabled'}>Вернуть комнаты из копии</button></div></div>` : ''}
       ${me.admin ? `<div class="card"><h2>Комнаты</h2><p class="mu sm">Закрывает все комнаты на сайте: регистрации, сборы, драфты и лобби. Всех, кто в них сидит, вернёт на главную. Отменить нельзя.</p>
         <div class="btns"><button class="small danger" data-a="closeall">${adCloseArm > Date.now() ? 'Точно закрыть все?' : 'Закрыть все открытые комнаты'}</button></div></div>` : ''}
       <div class="card"><h2>Админы · ${Object.keys(st.mods || {}).length}</h2>${Object.keys(st.mods || {}).length ? Object.entries(st.mods).sort((a, b) => b[1].at - a[1].at).map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> <a href="/p/${a}" data-link class="sm">профиль</a></span><span class="adb">${me.admin ? `<button class="small ghost" data-a="admod" data-acc="${a}" data-on="0">Снять</button>` : ''}</span></div>`).join('') : '<p class="mu">Кроме вас, админов нет.</p>'}
         <span class="mu sm">Админы могут менять ники, банить и выдавать статус стримера. Выдавать админку может только владелец сайта.</span></div>
       <div class="card"><h2>Стримеры · ${strs.length}</h2>${strs.length ? strs.map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> ${strB(Number(a))} ${safeUrl(x.url) ? `<a class="sm" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : '<span class="mu sm">без ссылки</span>'}</span><span class="adb"><button class="small ghost" data-a="adstroff" data-acc="${a}">Снять</button></span></div>`).join('') : '<p class="mu">Стримеров пока нет.</p>'}
         <span class="mu sm">Значок «Стример» виден рядом с ником в комнатах, регистрации, статистике и профиле. Если указана ссылка, значок ведёт на стрим.</span></div>
+      <div class="card"><h2>Журнал</h2>${log.length ? `<div class="adlog">${log.map(x => `<div><span class="mu sm">${esc(dt(x.at))}</span> <b>${esc(x.by)}</b> ${esc(x.a)}${x.t ? ': ' + esc(x.t) : ''}</div>`).join('')}</div>` : '<p class="mu">Пока пусто.</p>'}
+        <span class="mu sm">Кто кого забанил, кому сменил ник, кого записал на игру. Последние 40 действий.</span></div>
       <div class="note"><span>Бесплатный сервер стирает данные при перезапуске. Копия банов и стримеров хранится в этом браузере и возвращается на сервер, когда вы открываете сайт.</span></div>
     </div></div>`;
 }
@@ -476,7 +524,8 @@ function homeView() {
     <div class="bt"><svg class="seal" viewBox="0 0 120 64" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 52h114M12 52 60 4l48 48M30 52a30 30 0 1 1 60 0M18 52a42 42 0 1 1 84 0M60 4v56M42 35l18-18 18 18M50 52l10-12 10 12M4 57h112" stroke-width=".85"/><circle cx="60" cy="52" r="4" fill="currentColor"/></svg>
     <h1>QissMe<small>CUSTOMS</small></h1>
     <div class="eyebrow">Драфт для Deadlock</div></div>
-    <p class="lead">Собери команду. Проведи драфт. Встреть соперников на перекрёстках Нью-Йорка.</p>
+    <p class="lead">Кастомки Deadlock без хаоса: запись, капитаны, драфт героев и лобби 6 × 6 в одном месте.</p>
+    <div class="nextc" id="nextc" hidden></div>
     <div class="cta"><button class="pri big" data-a="create" id="createb">${PLUS}<span>Открыть регистрацию</span></button>
      <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button class="sec">Войти</button></form></div>
     <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span></div>
@@ -510,13 +559,43 @@ function homeView() {
   fitTitle(); try { document.fonts.ready.then(fitTitle); } catch (e) { /* без шрифтов */ }
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
+/* ближайшая кастомка: обратный отсчёт на главной */
+let NEXT = null, hoff = 0, nextKey = '';
+function nextGame(rs) {
+  const now = Date.now() + hoff;
+  const open = rs.filter(r => !r.parent && (r.status === 'reg' || r.status === 'gather'));
+  const timed = open.filter(r => r.startAt && r.startAt > now - 2 * 3600e3).sort((a, b) => a.startAt - b.startAt);
+  return timed[0] || open.filter(r => r.status === 'reg').sort((a, b) => b.createdAt - a.createdAt)[0] || null;
+}
+function cdTxt(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000)), d = Math.floor(t / 86400), h = Math.floor(t % 86400 / 3600), m = Math.floor(t % 3600 / 60), s2 = t % 60;
+  const p2 = x => String(x).padStart(2, '0');
+  return (d ? `<span>${d}<small>${plural(d, 'день', 'дня', 'дней')}</small></span>` : '') + `<span>${p2(h)}<small>час</small></span><span>${p2(m)}<small>мин</small></span><span>${p2(s2)}<small>сек</small></span>`;
+}
+function paintNext() {
+  const el = $('nextc'); if (!el) return;
+  const r = NEXT; if (!r) { el.hidden = true; el.innerHTML = ''; nextKey = ''; return; }
+  const left = r.startAt ? r.startAt - (Date.now() + hoff) : 0;
+  const k = r.code + ':' + r.n + ':' + r.startAt + ':' + (left > 0 ? 1 : 0);
+  if (k !== nextKey) {
+    nextKey = k;
+    const when = r.startAt ? new Date(r.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+    const mine = r.n >= r.size ? `записано ${r.n}, основной состав ${r.size} собран, дальше запасные` : `записано ${r.n} из ${r.size}`;
+    el.innerHTML = `<div class="nch"><span class="eyebrow">${r.startAt ? (left > 0 ? 'Следующая кастомка через' : 'Кастомка начинается') : 'Открыта запись на кастомку'}</span>${r.startAt && left > 0 ? `<div class="cd" id="nextcd" role="timer" aria-live="off">${cdTxt(left)}</div>` : ''}
+      <span class="ncm">${when ? `<b>${esc(when)}</b> · ` : ''}хост ${esc(r.hostNick)} · ${mine}</span></div>
+      <a class="btn pri" href="/r/${esc(r.code)}" data-link>Записаться</a>`;
+  } else if (r.startAt && left > 0) { const cd = $('nextcd'); if (cd) cd.innerHTML = cdTxt(left); }
+  el.hidden = false;
+}
+setInterval(() => { if (view === 'home' && NEXT) paintNext(); }, 1000);
 async function loadList() {
   const j = await api('/api/rooms');
   const el = $('rlist'); if (!el || view !== 'home') return;
   if (j.error) { el.innerHTML = `<span class="mu sm">${esc(j.error)}</span>`; return; }
   const rs = Array.isArray(j.rooms) ? j.rooms : [];
-  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
+  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}${r.status === 'reg' && r.n ? ' · записано ' + Number(r.n) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
     : `<div class="empty"><span class="eico" aria-hidden="true">${DOOR}</span><span>Пока ни одной открытой комнаты.</span><button class="link" data-a="create">Создать первую →</button></div>`;
+  hoff = Number(j.now) ? Number(j.now) - Date.now() : 0; NEXT = nextGame(rs); paintNext();
   const n = rs.length, c = $('rcnt'), o = $('nopen');
   if (c) { c.hidden = !n; c.textContent = n; }
   if (o) o.textContent = n ? n + ' ' + plural(n, 'открытая комната', 'открытые комнаты', 'открытых комнат') : 'комнат пока нет';
@@ -565,7 +644,9 @@ function shell() {
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div class="tbar" id="tbar" hidden></div>
   <div id="pairsC" hidden></div>
+  <div id="rmsgV" hidden></div>
   <div id="adregC" hidden></div>
+  <div id="rmsgC" hidden></div>
   <div id="regC" hidden></div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -732,6 +813,26 @@ function adregShow() {
   if (!ADN) { ADN = []; api('/api/admin').then(j => { ADN = [...new Set((j.people || []).map(x => x.nick).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')); const dl = $('adregl'); if (dl) dl.innerHTML = ADN.map(n => `<option value="${esc(n)}">`).join(''); }); }
   else { const dl = $('adregl'); if (dl) dl.innerHTML = ADN.map(n => `<option value="${esc(n)}">`).join(''); }
 }
+/* сообщение всем в комнате: пишет хост или админ, видят все */
+let msgSeen = '';
+function rmsgShow() {
+  const v = $('rmsgV'), c = $('rmsgC'); if (!v || !c) return;
+  const m = room && room.msg && room.msg.text ? room.msg : null;
+  const vh = m ? `<div class="rmsg"><span class="annic" aria-hidden="true">✉</span><span><b>${esc(m.by || 'Хост')}:</b> ${esc(m.text)}</span><span class="mu sm">${esc(clock(m.at))}</span></div>` : '';
+  if (v.innerHTML !== vh) v.innerHTML = vh; v.hidden = !m;
+  if (m) { const k = code + ':' + m.at; if (msgSeen !== k) { const fresh = msgSeen !== '' && Date.now() + offset - m.at < 60e3; msgSeen = k; if (fresh) { toast('Сообщение: ' + m.text); if (!muted) beep(); } } } else msgSeen = msgSeen || '-';
+  const can = !!(room && (isHost() || me.mod));
+  c.hidden = !can;
+  if (!can) return;
+  if (!c.firstElementChild) c.innerHTML = `<div class="adreg rmsgf"><span class="lbl">Сообщение всем</span><input id="rmsgq" maxlength="200" autocomplete="off" placeholder="Например: заходим в лобби, код в Discord"><button class="small pri" data-a="rmsg">Отправить</button><button class="small ghost" data-a="rmsgoff" hidden>Убрать</button></div>`;
+  const off = c.querySelector('[data-a="rmsgoff"]'); if (off) off.hidden = !m;
+}
+async function rmsgDo(off) {
+  const i = $('rmsgq'); const t = off ? '' : (i ? i.value.trim() : '');
+  if (!off && !t) { toast('Напишите сообщение'); return; }
+  const j = await act({ type: 'msg', text: t });
+  if (!j.error) { toast(off ? 'Сообщение убрано' : 'Отправлено всем в комнате'); if (i && !off) i.value = ''; }
+}
 async function adregDo() {
   const i = $('adregq'); if (!i || !i.value.trim()) { toast('Введите ник, ID или ссылку'); return; }
   const j = await act({ type: 'adjoin', q: i.value.trim() });
@@ -889,7 +990,7 @@ function poolHTML() {
     const d = sd(p.acc), t = teamOf(p.uid);
     const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Сверх состава ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём подтверждения</span>' : '<span class="mu">Не готов</span>');
     const action = !t && able && p.ready && !p.reserve ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
-    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '');
+    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '');
     const st = d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : '';
     return `<div class="prow ${t ? 'in' : p.ready ? '' : 'nr'}">
       <div class="pc"><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'в сети' : 'не в сети'}"></i></span><span class="pnm">${nm}${p.uid === me.uid ? '<span class="mu sm">вы</span>' : ''}</span></div>
@@ -912,9 +1013,9 @@ function regHTML() {
   const when = room.startAt ? `<span>Начало: <b>${esc(whenTxt(room.startAt))}</b></span>` : '';
   const me1 = !mine
     ? '<button class="pri big" data-a="pjoin">Зарегистрироваться</button>'
-    : '<span class="regok">Вы зарегистрированы ✓</span><button class="ghost small" data-a="pleave">Отменить регистрацию</button>';
+    : `<span class="regok">Вы зарегистрированы ✓</span><button class="ghost small" data-a="pleave">Отменить регистрацию</button><label class="rgnote"><span class="mu sm">Роль или герои, если есть пожелания</span><input id="pnote" maxlength="40" autocomplete="off" placeholder="Например: саппорт, Виндикта" value="${esc(mine.note || '')}"></label>`;
   const hostBox = host ? `<div class="reghost"><div><b>Вы хост.</b> <span class="mu">Когда все зарегистрируются, создайте лобби. После этого у каждого будет 2 минуты, чтобы подтвердить готовность, и начнётся выбор капитанов и драфт.${games > 1 ? ` Зарегистрировано на ${games} игры: каждая дюжина получит своё лобби.` : ''}</span></div>
-    <div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button>${botBtns()}<button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно удалить?' : 'Удалить регистрацию'}</button></div></div>` : '';
+    <div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button><button class="ghost small" data-a="reglist" ${pl.length ? '' : 'disabled'}>Скопировать список для Discord</button>${botBtns()}<button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно удалить?' : 'Удалить регистрацию'}</button></div></div>` : '';
   let rows = '', n = 0;
   for (const p of pl) {
     const g = Math.floor(n / M);
@@ -922,7 +1023,7 @@ function regHTML() {
     n++;
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc);
-    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '');
+    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '');
     rows += `<div class="rgrow"><span class="rgn">${n}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span>
       <span class="rgnm">${nm}${p.uid === me.uid ? ' <span class="mu sm">вы</span>' : ''}</span>
       <span class="prk">${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</span>
@@ -938,19 +1039,29 @@ function regHTML() {
     <span class="mu sm">Регистрация ни к чему не обязывает до создания лобби. Когда хост создаст лобби, сайт подаст сигнал, и нужно будет подтвердить готовность.</span>
   </section>`;
 }
+function regList() {
+  const pl = poolL().slice().sort((a, b) => (a.at || 0) - (b.at || 0)), M = room.mainSize || 12;
+  const out = [`Запись на кастомку #${code}${room.startAt ? ' · ' + new Date(room.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : ''}`];
+  pl.forEach((p, i) => {
+    if (i % M === 0) out.push('', i < Math.max(1, Math.floor(pl.length / M)) * M ? (pl.length > M ? `Игра ${i / M + 1}:` : 'Основной состав:') : 'Запасные:');
+    out.push(`${i + 1}. ${p.nick}${p.note ? ' (' + p.note + ')' : ''}`);
+  });
+  out.push('', 'Записаться: ' + location.origin + '/r/' + code);
+  return out.join('\n');
+}
 function render() {
   if (view !== 'room') return;
   const B = $('board'); if (!B) return;
   if (!room) { B.hidden = true; return; }
   const ae = document.activeElement;
-  if (ae && ae.tagName === 'INPUT' && ae.closest('#lobbyC')) { pending = true; return; }
+  if (ae && ae.tagName === 'INPUT' && ae.closest('#lobbyC, #regC')) { pending = true; return; }
   pending = false;
   $('rstat').textContent = ST[room.status] || '';
   if ($('rimm')) $('rimm').hidden = !room.imm;
   turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
-  coinCheck(); adregShow();
+  coinCheck(); adregShow(); rmsgShow();
   const tb = tbarHTML(); $('tbar').innerHTML = tb; $('tbar').hidden = !tb;
   const ph = pairsHTML(); if ($('pairsC').innerHTML !== ph) $('pairsC').innerHTML = ph; $('pairsC').hidden = !ph;
   if (ph && room.pairs) { const k = code + ':' + room.pairs.n; if (pairsSeen !== k) { pairsSeen = k; if (Date.now() + offset - room.pairs.at < 15e3) { const el = $('pairsC').firstElementChild; if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); } } } }
@@ -1074,6 +1185,23 @@ document.addEventListener('click', async e => {
   else if (a === 'unbots') act({ type: 'unbots' });
   else if (a === 'pairs') act({ type: 'pairs' });
   else if (a === 'adreg') adregDo();
+  else if (a === 'rmsg') rmsgDo(false);
+  else if (a === 'rmsgoff') rmsgDo(true);
+  else if (a === 'reglist') copy(regList(), 'Список скопирован: вставьте его в Discord');
+  else if (a === 'annx') { try { localStorage.setItem('annx', b.dataset.at); } catch (e) { /* нет хранилища */ } paintAnn(); }
+  else if (a === 'annpub' || a === 'annoff') {
+    const j = await adminAct('/api/admin/ann', a === 'annoff' ? { text: '' } : { text: ($('annt') || {}).value || '', url: ($('annu') || {}).value || '', days: Number(($('annd') || {}).value) || 0 });
+    if (j) { toast(a === 'annoff' ? 'Объявление убрано' : 'Объявление опубликовано'); try { localStorage.removeItem('annx'); } catch (e) { /* нет хранилища */ } loadFlags(); }
+  }
+  else if (a === 'adbango') {
+    const acc = Number(b.dataset.acc) || null, uid = b.dataset.uid || '', key = acc ? 'a:' + acc : 'u:' + uid;
+    const sk = key.replace(/[^\w]/g, '_');
+    const j = await adminAct('/api/admin/ban', { acc, uid, nick: b.dataset.nick || '', on: true, reason: ($('abr_' + sk) || {}).value || '', days: Number(($('abd_' + sk) || {}).value) || 0 });
+    adBanArm = ''; if (view === 'admin' && AD) paintAdmin();
+    if (j) toast('Игрок заблокирован на сайте');
+  }
+  else if (a === 'adbancancel') { adBanArm = ''; paintAdmin(); }
+  else if (a === 'roomsback') { const n = await roomsRestore(true); toast(n ? 'Возвращено комнат: ' + n : 'Все комнаты из копии уже на сайте'); }
   else if (a === 'takstop') takStop();
   else if (a === 'tsclose') closeTakStop();
   else if (a === 'pready') { closeTakStop(); if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
@@ -1097,7 +1225,7 @@ document.addEventListener('click', async e => {
   else if (a === 'ptab') { pvTab = b.dataset.t; if (PV) paintProfile(); }
   else if (a === 'adban') {
     const acc = Number(b.dataset.acc) || null, uid = b.dataset.uid || '', key = acc ? 'a:' + acc : 'u:' + uid, on = b.dataset.on === '1';
-    if (on && view === 'admin' && adBanArm !== key) { adBanArm = key; paintAdmin(); setTimeout(() => { if (adBanArm === key) { adBanArm = ''; if (view === 'admin') paintAdmin(); } }, 3500); return; }
+    if (on && view === 'admin') { adBanArm = key; paintAdmin(); const ri = $('abr_' + key.replace(/[^\w]/g, '_')); if (ri) ri.focus(); return; }
     adBanArm = '';
     const j = await adminAct('/api/admin/ban', { acc, uid, nick: b.dataset.nick || '', on });
     if (j) toast(on ? 'Игрок заблокирован на сайте' : 'Блокировка снята');
@@ -1107,7 +1235,7 @@ document.addEventListener('click', async e => {
     adCloseArm = 0;
     const j = await api('/api/admin/closeall', {});
     if (j.error) { toast(j.error); return; }
-    paintAdmin(); toast(j.closed ? 'Закрыто комнат: ' + j.closed : 'Открытых комнат не было');
+    roomsBackup(); paintAdmin(); toast(j.closed ? 'Закрыто комнат: ' + j.closed : 'Открытых комнат не было');
   }
   else if (a === 'admod') { const on = b.dataset.on === '1'; const j = await adminAct('/api/admin/mod', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', on }); if (j) toast(on ? 'Админка выдана' : 'Админка снята'); }
   else if (a === 'adnickset') { adNickEdit = b.dataset.k; adStrEdit = ''; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); const i = document.querySelector('.adl .adb input'); if (i) { i.focus(); i.select(); } }
@@ -1139,6 +1267,7 @@ document.addEventListener('change', e => {
   else if (id === 'lcode') act({ type: 'lobby', code: el.value });
   else if (id === 'lreg') act({ type: 'lobby', region: el.value });
   else if (id === 'lnote') act({ type: 'lobby', note: el.value });
+  else if (id === 'pnote') act({ type: 'pnote', note: el.value }).then(j => { if (j && !j.error) toast(el.value.trim() ? 'Пожелание сохранено' : 'Пожелание убрано'); });
 });
 document.addEventListener('focusout', () => { setTimeout(() => { if (pending) render(); }, 0); });
 document.addEventListener('submit', e => {
@@ -1147,6 +1276,8 @@ document.addEventListener('submit', e => {
 document.addEventListener('keydown', e => {
   if (e.key === 'Enter' && sel && canAct() && !/INPUT|SELECT|TEXTAREA|BUTTON|A/.test((document.activeElement && document.activeElement.tagName) || '')) { e.preventDefault(); lock(sel); }
   if (e.key === 'Enter' && e.target && e.target.id === 'adregq') { e.preventDefault(); adregDo(); }
+  if (e.key === 'Enter' && e.target && e.target.id === 'rmsgq') { e.preventDefault(); rmsgDo(false); }
+  if (e.key === 'Enter' && e.target && e.target.id === 'pnote') { e.preventDefault(); e.target.blur(); }
   if (e.key === 'Enter' && e.target && /^adn_/.test(e.target.id || '')) { const sb = e.target.parentElement.querySelector('[data-a="adnicksave"]'); if (sb) sb.click(); }
   if (e.key === 'Escape') { closeTakStop(); $('modal').hidden = true; const cx = document.querySelector('.coin-x'); if (cx && !cx.disabled) closeCoin(); }
 });
@@ -1156,7 +1287,7 @@ window.addEventListener('popstate', route);
   const [m, h] = await Promise.all([api('/api/me'), api('/api/heroes')]);
   if (m.user) me = m.user;
   loadFlags(); setInterval(loadFlags, 120e3);
-  if (me.admin) syncAdmin();
+  if (me.admin) { syncAdmin(); roomsRestore(false).then(() => setInterval(roomsBackup, 45e3)); }
   H = (Array.isArray(h.heroes) ? h.heroes : []).map(x => ({ ...x, i: inits(x.name) })).sort((a, b) => a.name.replace(/^The /, '').localeCompare(b.name.replace(/^The /, '')));
   HM = Object.fromEntries(H.map(x => [x.id, x]));
   HID = Object.fromEntries(H.filter(x => x.heroId).map(x => [x.heroId, x]));
