@@ -171,7 +171,7 @@ async function cardBlob() {
   const bg = await loadImg('/art/city-1920.webp');
   if (bg) { x.globalAlpha = 0.38; x.drawImage(bg, 0, (bg.height - bg.width * HH / W) / 2, bg.width, bg.width * HH / W, 0, 0, W, HH); x.globalAlpha = 1; }
   const g = x.createLinearGradient(0, 0, 0, HH); g.addColorStop(0, 'rgba(14,21,19,.55)'); g.addColorStop(1, 'rgba(14,19,17,.92)'); x.fillStyle = g; x.fillRect(0, 0, W, HH);
-  x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '600 44px "Playfair Display", Georgia, serif'; x.fillText('THE CROSSROADS', W / 2, 70);
+  x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '600 44px "Playfair Display", Georgia, serif'; x.fillText('QissMe Customs', W / 2, 70);
   x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
   const heroImgs = {};
   await Promise.all(A.filter(a => a.h).map(async a => { heroImgs[a.h] = await loadImg(prox(HM[a.h].img)); }));
@@ -199,7 +199,7 @@ async function cardBlob() {
 }
 async function shareCard(btn) {
   btn.disabled = true;
-  const name = 'crossroads-' + code + '.png';
+  const name = 'qissme-' + code + '.png';
   const blobP = cardBlob().catch(() => null);
   const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
   // На компьютере сразу кладём картинку в буфер: промис передаётся в ClipboardItem, пока действует клик
@@ -213,7 +213,7 @@ async function shareCard(btn) {
   btn.disabled = false;
   if (!blob) { toast('Не получилось собрать картинку'); return; }
   const f = new File([blob], name, { type: 'image/png' });
-  try { if (touch && navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'THE CROSSROADS' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+  try { if (touch && navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'QissMe Customs' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Картинка скачана: отправьте её в Discord');
 }
@@ -474,7 +474,7 @@ function homeView() {
    <img class="pocket" src="/art/pocket-960.webp" width="960" height="1200" alt="Pocket в клубе на перекрёстках Нью-Йорка" fetchpriority="high" decoding="async">
    <div class="ntitle">
     <div class="bt"><svg class="seal" viewBox="0 0 120 64" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 52h114M12 52 60 4l48 48M30 52a30 30 0 1 1 60 0M18 52a42 42 0 1 1 84 0M60 4v56M42 35l18-18 18 18M50 52l10-12 10 12M4 57h112" stroke-width=".85"/><circle cx="60" cy="52" r="4" fill="currentColor"/></svg>
-    <h1><small>THE</small>CROSSROADS</h1>
+    <h1>QissMe<small>CUSTOMS</small></h1>
     <div class="eyebrow">Драфт для Deadlock</div></div>
     <p class="lead">Собери команду. Проведи драфт. Встреть соперников на перекрёстках Нью-Йорка.</p>
     <div class="cta"><button class="pri big" data-a="create" id="createb">${PLUS}<span>Открыть регистрацию</span></button>
@@ -664,7 +664,7 @@ function takStop() {
   document.body.appendChild(n);
   try { navigator.vibrate && navigator.vibrate(120); } catch (e) { /* нет вибрации */ }
 }
-/* ---------- монетка: кто получает первый пик героя (как на сайте THE CROSSROADS) ---------- */
+/* ---------- монетка: кто получает первый пик героя (как на исходном сайте-образце) ---------- */
 let coinSeen = '', coinT = null;
 function crest(t) {
   return t ? '<path d="M40 11 66 66H14Z" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M10 40Q40 13 70 40Q40 67 10 40Z" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="40" cy="40" r="13" fill="currentColor"/><circle cx="40" cy="40" r="6" fill="#394246"/><path d="M40 3v7M40 68v9M4 40h6M70 40h6" stroke="currentColor" stroke-width="2"/>'
