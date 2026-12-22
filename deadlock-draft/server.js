@@ -577,7 +577,7 @@ function act(R, u, b) {
       const ex = d.pool[u.uid];
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
       if (d.movedTo) delete d.movedTo[u.uid];
-      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now() };
+      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...(ex && ex.note ? { note: ex.note } : {}) };
       return null;
     }
     case 'adjoin': {
@@ -607,6 +607,23 @@ function act(R, u, b) {
       const nick = (acc && nickOf(acc)) || (pn && pn.n) || (acc ? 'игрок ' + acc : clean(q, 24));
       d.pool[uid] = { uid, nick: clean(nick, 24) || 'Игрок', avatar: httpsUrl(pn && pn.av), acc: acc || null, ready: d.status !== 'reg', at: Date.now(), byAdmin: true };
       if (d.movedTo) delete d.movedTo[uid];
+      logA(u, 'записал на игру', d.pool[uid].nick + ' · #' + d.code); saveAdmin();
+      return null;
+    }
+    case 'pnote': {
+      // Пожелание игрока при записи: роль или герои
+      const p = d.pool[u.uid];
+      if (!p) return 'Сначала запишитесь на игру';
+      const t2 = clean(b.note, 40);
+      if (t2) p.note = t2; else delete p.note;
+      return null;
+    }
+    case 'msg': {
+      // Сообщение всем в комнате от хоста или админа
+      if (!isHost && !canModerate(u)) return 'Писать всем может хост или админ';
+      const t2 = clean(b.text, 200);
+      d.msg = t2 ? { text: t2, at: Date.now(), by: clean(nickOf(u.acc) || u.nick, 24) } : null;
+      if (canModerate(u) && d.host !== u.uid) { logA(u, t2 ? 'написал в комнату' : 'убрал сообщение в комнате', '#' + d.code + (t2 ? ': ' + t2 : '')); saveAdmin(); }
       return null;
     }
     case 'pready': {
@@ -619,7 +636,7 @@ function act(R, u, b) {
       const isC = ['A', 'B'].some(x => d.cap[x] && d.cap[x].uid === u.uid);
       // Во время записи готовность не отмечается: она подтверждается, когда хост откроет лобби
       const rdy = d.status === 'reg' ? isC : typeof b.ready === 'boolean' ? b.ready : !(ex && ex.ready);
-      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now() };
+      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now(), ...(ex && ex.note ? { note: ex.note } : {}) };
       if (d.status === 'pdraft' && !d.pool[u.uid].ready) pdMaybeEnd(d);
       return null;
     }
@@ -703,23 +720,35 @@ const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < RE
    когда админ открывает сайт, более свежая копия восстанавливается на сервер. */
 const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
-let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {} };
-try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, ...a }; } catch (e) { /* пусто */ }
+const BOOT = Date.now(); // время запуска сервера: по нему браузер владельца понимает, что был перезапуск
+let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, ...a }; } catch (e) { /* пусто */ }
 const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc))); // владелец сайта
 // Выданные владельцем админы: ники, баны и статус стримера через админ-панель
 const isMod = u => !!(u && u.acc && admin.mods && admin.mods[Number(u.acc)]);
 const canModerate = u => isAdmin(u) || isMod(u);
 const banKey = u => (u && u.acc ? 'a:' + Number(u.acc) : u && u.uid ? 'u:' + u.uid : '');
-const isBanned = u => { const k = banKey(u); return !!(k && admin.bans[k]) || !!(u && u.uid && admin.bans['u:' + u.uid]); };
+// Бан бывает навсегда или до даты (until); истёкший бан не действует
+const banOn = x => !!(x && (!x.until || x.until > Date.now()));
+const isBanned = u => { const k = banKey(u); return !!(k && banOn(admin.bans[k])) || !!(u && u.uid && banOn(admin.bans['u:' + u.uid])); };
+// Журнал действий админов: кто, что и с кем сделал (последние 300 записей)
+function logA(u, a, t) {
+  admin.log = Array.isArray(admin.log) ? admin.log : [];
+  admin.log.push({ at: Date.now(), by: clean(nickOf(u && u.acc) || (u && u.nick), 40) || 'админ', a: clean(a, 60), t: clean(t, 80) });
+  if (admin.log.length > 300) admin.log = admin.log.slice(-300);
+}
+const annOn = () => (admin.ann && admin.ann.text && (!admin.ann.until || admin.ann.until > Date.now()) ? admin.ann : null);
 function saveAdmin() {
   admin.v = Date.now();
   fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
 }
 function cleanAdmin(a) {
-  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {} };
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null };
+  if (a && Array.isArray(a.log)) o.log = a.log.slice(-300).filter(x => x && x.at).map(x => ({ at: Number(x.at) || 0, by: clean(x.by, 40), a: clean(x.a, 60), t: clean(x.t, 80) }));
+  if (a && a.ann && clean(a.ann.text, 200)) o.ann = { text: clean(a.ann.text, 200), url: streamUrl(a.ann.url), at: Number(a.ann.at) || 0, until: Number(a.ann.until) || 0 };
   for (const [k, x] of Object.entries((a && a.mods) || {}).slice(0, 100)) if (/^\d{1,10}$/.test(k) && x) o.mods[k] = { nick: clean(x.nick, 40), at: Number(x.at) || 0 };
   for (const [k, x] of Object.entries((a && a.nicks) || {}).slice(0, 2000)) if (/^\d{1,10}$/.test(k) && clean(x, 24)) o.nicks[k] = clean(x, 24);
-  for (const [k, x] of Object.entries((a && a.bans) || {}).slice(0, 2000)) if (/^(a:\d{1,10}|u:[\w:-]{3,40})$/.test(k) && x) o.bans[k] = { nick: clean(x.nick, 40), reason: clean(x.reason, 120), at: Number(x.at) || 0, acc: Number(x.acc) || null, uid: clean(x.uid, 40) };
+  for (const [k, x] of Object.entries((a && a.bans) || {}).slice(0, 2000)) if (/^(a:\d{1,10}|u:[\w:-]{3,40})$/.test(k) && x) o.bans[k] = { nick: clean(x.nick, 40), reason: clean(x.reason, 120), at: Number(x.at) || 0, until: Number(x.until) || 0, acc: Number(x.acc) || null, uid: clean(x.uid, 40) };
   for (const [k, x] of Object.entries((a && a.streamers) || {}).slice(0, 500)) if (/^\d{1,10}$/.test(k) && x) o.streamers[k] = { nick: clean(x.nick, 40), url: streamUrl(x.url), at: Number(x.at) || 0 };
   return o;
 }
@@ -736,7 +765,7 @@ function kickBanned(key) {
     if (ch) broadcast(R);
   }
 }
-const flagsPub = () => ({ streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])) });
+const flagsPub = () => { const an = annOn(); return { streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])), ann: an ? { text: an.text, url: an.url, at: an.at } : null }; };
 // Люди, которых админ видел на сайте: из всех комнат
 function knownPeople() {
   const m = new Map();
@@ -912,10 +941,10 @@ function send(res, code, obj) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS });
   res.end(JSON.stringify(obj));
 }
-function readBody(req) {
+function readBody(req, lim = 64e3) {
   return new Promise(resolve => {
     let s = '';
-    req.on('data', c => { s += c; if (s.length > 64e3) { req.destroy(); resolve({}); } });
+    req.on('data', c => { s += c; if (s.length > lim) { req.destroy(); resolve({}); } });
     req.on('end', () => { try { resolve(s ? JSON.parse(s) : {}); } catch (e) { resolve({}); } });
     req.on('error', () => resolve({}));
   });
@@ -1161,7 +1190,39 @@ async function handle(req, res) {
       for (const x of people) if (x.acc && nm[x.acc]) { x.steamName = nm[x.acc].n; if (!x.avatar) x.avatar = nm[x.acc].av; }
       return send(res, 200, { state: admin, people });
     }
-    const b = await readBody(req);
+    if (p === '/api/admin/rooms' && M === 'GET') {
+      // Копия открытых комнат для браузера владельца: после перезапуска сервера он вернёт их обратно
+      if (!isAdmin(u)) return send(res, 403, { error: 'Только для владельца сайта' });
+      const list = [...rooms.values()].map(R => R.d).filter(d => Date.now() - d.updatedAt < 24 * 3600e3 || regAlive(d)).sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 60);
+      return send(res, 200, { boot: BOOT, at: Date.now(), rooms: list });
+    }
+    const b = await readBody(req, p === '/api/admin/rooms' ? 4e6 : 64e3);
+    if (p === '/api/admin/rooms' && M === 'POST') {
+      if (!isAdmin(u)) return send(res, 403, { error: 'Только для владельца сайта' });
+      const at = Number(b.at) || 0;
+      if (!(at < BOOT)) return send(res, 200, { ok: true, restored: 0 });
+      let n = 0;
+      for (const d of (Array.isArray(b.rooms) ? b.rooms : []).slice(0, 60)) {
+        if (!d || typeof d !== 'object' || !/^[A-Z0-9]{4,6}$/.test(String(d.code)) || rooms.has(d.code) || !Array.isArray(d.seq) || !d.cap || !d.names) continue;
+        if (!(Date.now() - Number(d.updatedAt) < 24 * 3600e3 || regAlive(d))) continue;
+        d.pool = d.pool && typeof d.pool === 'object' ? d.pool : {};
+        d.pd = d.pd || { on: false, order: 'snake', size: 6, picks: [] };
+        d.acts = Array.isArray(d.acts) ? d.acts : [];
+        d.lobby = d.lobby || { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } };
+        if (d.timer && (d.status === 'draft' || d.status === 'pdraft')) d.turnAt = Date.now();
+        const R = { d, clients: new Set(), tm: null };
+        rooms.set(d.code, R); schedule(R); n++;
+      }
+      if (n) { logA(u, 'вернул комнаты после перезапуска', String(n)); saveAdmin(); saveSoon(); }
+      return send(res, 200, { ok: true, restored: n });
+    }
+    if (p === '/api/admin/ann' && M === 'POST') {
+      const text = clean(b.text, 200), days = [1, 3, 7].includes(Number(b.days)) ? Number(b.days) : 0;
+      admin.ann = text ? { text, url: streamUrl(b.url), at: Date.now(), until: days ? Date.now() + days * 864e5 : 0 } : null;
+      logA(u, text ? 'опубликовал объявление' : 'убрал объявление', text);
+      saveAdmin();
+      return send(res, 200, { ok: true, state: admin });
+    }
     if (p === '/api/admin/mod' && M === 'POST') {
       if (!isAdmin(u)) return send(res, 403, { error: 'Выдавать админку может только владелец сайта' });
       const acc = Number(b.acc);
@@ -1170,6 +1231,7 @@ async function handle(req, res) {
       admin.mods = admin.mods || {};
       if (b.on === false) delete admin.mods[acc];
       else { admin.mods[acc] = { nick: clean(b.nick, 40), at: Date.now() }; delete admin.bans['a:' + acc]; }
+      logA(u, b.on === false ? 'снял админку' : 'выдал админку', nickOf(acc) || clean(b.nick, 40) || 'игрок ' + acc);
       saveAdmin();
       return send(res, 200, { ok: true, state: admin });
     }
@@ -1177,7 +1239,7 @@ async function handle(req, res) {
       if (!isAdmin(u)) return send(res, 403, { error: 'Закрыть все комнаты может только владелец сайта' });
       let n = 0;
       for (const R of [...rooms.values()]) { clearTimeout(R.tm); broadcast(R, 'deleted'); rooms.delete(R.d.code); n++; }
-      saveSoon();
+      saveSoon(); logA(u, 'закрыл все комнаты', String(n)); saveAdmin();
       return send(res, 200, { ok: true, closed: n, state: admin });
     }
     if (p === '/api/admin/restore' && M === 'POST') {
@@ -1192,8 +1254,11 @@ async function handle(req, res) {
       if (!key) return send(res, 400, { error: 'Не указан игрок' });
       if (acc && ADMIN_ACCS.has(acc)) return send(res, 400, { error: 'Нельзя забанить владельца сайта' });
       if (acc && admin.mods && admin.mods[acc] && b.on !== false) return send(res, 400, { error: 'Сначала снимите с него админку' });
+      const who = (acc && nickOf(acc)) || clean(b.nick, 40) || (admin.bans[key] && admin.bans[key].nick) || (acc ? 'игрок ' + acc : 'гость');
+      const days = [1, 3, 7, 30].includes(Number(b.days)) ? Number(b.days) : 0;
       if (b.on === false) delete admin.bans[key];
-      else { admin.bans[key] = { nick: clean(b.nick, 40), reason: clean(b.reason, 120), at: Date.now(), acc, uid: acc ? '' : uid }; kickBanned(key); }
+      else { admin.bans[key] = { nick: clean(b.nick, 40), reason: clean(b.reason, 120), at: Date.now(), until: days ? Date.now() + days * 864e5 : 0, acc, uid: acc ? '' : uid }; kickBanned(key); }
+      logA(u, b.on === false ? 'разбанил' : days ? 'забанил на ' + days + ' дн.' : 'забанил навсегда', who + (b.on !== false && clean(b.reason, 120) ? ' · ' + clean(b.reason, 120) : ''));
       saveAdmin();
       return send(res, 200, { ok: true, state: admin });
     }
@@ -1202,6 +1267,7 @@ async function handle(req, res) {
       if (!(acc > 0 && acc < 4294967296)) return send(res, 400, { error: 'Стримером можно сделать только игрока, вошедшего через Steam' });
       if (b.on === false) delete admin.streamers[acc];
       else admin.streamers[acc] = { nick: clean(b.nick, 40), url: streamUrl(b.url), at: (admin.streamers[acc] && admin.streamers[acc].at) || Date.now() };
+      logA(u, b.on === false ? 'снял стримера' : 'сделал стримером', nickOf(acc) || clean(b.nick, 40) || 'игрок ' + acc);
       saveAdmin();
       return send(res, 200, { ok: true, state: admin });
     }
@@ -1210,7 +1276,9 @@ async function handle(req, res) {
       if (!(acc > 0 && acc < 4294967296)) return send(res, 400, { error: 'Ник на сайте можно задать только игроку со Steam' });
       const nk = clean(b.nick, 24);
       admin.nicks = admin.nicks || {};
+      const old = nickOf(acc);
       if (nk) admin.nicks[acc] = nk; else delete admin.nicks[acc];
+      logA(u, nk ? 'сменил ник' : 'сбросил ник', (old || 'игрок ' + acc) + (nk ? ' → ' + nk : ''));
       saveAdmin();
       for (const R of rooms.values()) if (Object.values(R.d.pool || {}).some(x => x.acc === acc) || [R.d.cap.A, R.d.cap.B].some(x => x && x.acc === acc)) broadcast(R);
       return send(res, 200, { ok: true, state: admin, nick: nickOf(acc) });
@@ -1268,7 +1336,7 @@ async function handle(req, res) {
     const extra = { nw, heal, dur, avgPlace: pn ? +(place / pn).toFixed(1) : 0, commonPlace: common ? Number(common[0]) : 0 };
     const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
     const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).then(pi => (pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi)).catch(() => null)]);
-    const adm = canModerate(u) ? { banned: !!admin.bans['a:' + acc], streamer: admin.streamers[acc] || null } : null;
+    const adm = canModerate(u) ? { banned: banOn(admin.bans['a:' + acc]), streamer: admin.streamers[acc] || null } : null;
     return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, admin: adm });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
@@ -1293,8 +1361,8 @@ async function handle(req, res) {
 
   if (p === '/api/rooms' && M === 'GET') {
     const list = [...rooms.values()].sort((a, b) => b.d.createdAt - a.d.createdAt).slice(0, 20)
-      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm }));
-    return send(res, 200, { rooms: list });
+      .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm, n: Object.keys(R.d.pool || {}).length, size: R.d.mainSize || 12, parent: R.d.parent || '' }));
+    return send(res, 200, { rooms: list, now: Date.now() });
   }
   if (p === '/api/rooms' && M === 'POST') {
     if (!u.nick) return send(res, 400, { error: 'Сначала укажите ник или войдите через Steam' });
