@@ -550,10 +550,11 @@ function homeView() {
     <label class="chk"><input type="checkbox" id="imm"> Immortal Draft: капитанами станут два игрока с самым высоким рангом</label>
     <label>Порядок выбора игроков<select id="pord"><option value="alt" selected>По очереди: 1-1-1-1</option><option value="snake">Змейка: 1-2-2-2-2-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
+    <label>Запас времени на весь драфт (у каждой команды свой)<select id="rsv"><option value="0">Без запаса</option><option value="60">1 минута</option><option value="120">2 минуты</option><option value="180" selected>3 минуты</option><option value="300">5 минут</option></select></label>
     <label>Время начала (видно игрокам на странице регистрации)<input type="datetime-local" id="sat"></label>
     <span class="mu sm">С регистрацией по ссылке открывается только страница регистрации, без драфта. Лобби создаёт хост кнопкой, после этого у всех есть 2 минуты, чтобы подтвердить готовность; кто не успел, уступает место запасному. В лобби играют первые 12 зарегистрировавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
     </details>
-    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
+    <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. Если задан запас времени, у каждой команды он свой на весь драфт (и выбор игроков, и героев): когда время хода кончилось, сначала тратится запас, и только когда кончился и он, сайт ходит сам. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
   </section>`;
   $('fmt').value = hPre; seqPaint();
   fitTitle(); try { document.fonts.ready.then(fitTitle); } catch (e) { /* без шрифтов */ }
@@ -839,6 +840,16 @@ async function adregDo() {
   if (!j.error) { toast('Записан: ' + i.value.trim()); i.value = ''; i.focus(); }
 }
 // Закреплённая полоса хода с таймером: видна всегда, даже когда листаешь героев или игроков
+/* запас времени: сколько осталось у команды прямо сейчас (у той, чей ход, он тает после конца обычного времени) */
+const turnT = () => (room && room.status === 'pdraft' ? pcur() : room && room.status === 'draft' && curStep() ? curStep()[1] : null);
+function bankLeft(t) {
+  if (!room || !room.bank || !room.timer) return 0;
+  const b = Math.max(0, Number(room.bank[t]) || 0);
+  if (t !== turnT()) return b;
+  const over = Date.now() + offset - (Number(room.turnAt) || 0) - room.timer * 1000;
+  return Math.max(0, b - Math.max(0, over));
+}
+const bankHTML = () => (room && room.bank && room.timer && room.reserve ? `<span class="tbank" title="Запас времени на весь драфт: тратится, когда время хода вышло">Запас ${['A', 'B'].map(t => `<span style="--tc:${tc(t)}"><i></i>${esc(tname(t))} <b id="bank${t}">${mmss(bankLeft(t))}</b></span>`).join('')}</span>` : '');
 function tbarHTML() {
   let t, lbl, what, mine;
   if (room.status === 'pdraft') { t = pcur(); if (!t) return ''; lbl = `Выбор ${ppicks().length + 1} из ${pseq().length}`; what = 'выбирает игрока'; mine = canPick(); }
@@ -849,7 +860,7 @@ function tbarHTML() {
     ${room.timer ? `<div class="tring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="6"/><circle id="tring" cx="32" cy="32" r="27" fill="none" stroke="${tc(t)}" stroke-width="6" stroke-linecap="round" stroke-dasharray="169.6"/></svg><span id="tsec"></span></div>` : ''}
     <div class="tbt"><span class="mu sm">${lbl}</span><b>${esc(tname(t))} <span>${what}</span></b></div>
     ${hv ? `<span class="hvl">${em(hv, 'xs')}<b>${esc(hv.name)}</b></span>` : ''}
-    ${mine ? '<span class="tbme">Ваш ход</span>' : ''}</div>`;
+    ${mine ? '<span class="tbme">Ваш ход</span>' : ''}${bankHTML()}</div>`;
 }
 function turnHTML() {
   if (room.status === 'reg') {
@@ -1099,10 +1110,11 @@ function paintTimer() {
   const rs = $('rcsec'); if (rs) { const l = rcLeft(); rs.textContent = mmss(l); rs.classList.toggle('low', l < 30e3); if (!l && room && room.rc && !room.rc.done) rs.textContent = '0:00'; }
   if (!room || (room.status !== 'draft' && room.status !== 'pdraft') || !room.timer) return;
   const tot = room.timer * 1000, left = Math.max(0, (Number(room.turnAt) || 0) + tot - (Date.now() + offset));
-  const r = $('tring'), s = $('tsec');
-  if (r) r.style.strokeDashoffset = String(169.6 * (1 - left / tot));
-  if (s) s.textContent = Math.ceil(left / 1000);
-  const bi = document.querySelector('.tbi'); if (bi) bi.classList.toggle('low', left <= 10e3);
+  const r = $('tring'), s = $('tsec'), t = turnT(), bl = left > 0 ? 0 : bankLeft(t), full = (room.reserve || 0) * 1000, inRes = left <= 0 && bl > 0;
+  if (r) r.style.strokeDashoffset = String(169.6 * (1 - (inRes ? bl / (full || 1) : left / tot)));
+  if (s) s.textContent = inRes ? mmss(bl) : Math.ceil(left / 1000);
+  const bi = document.querySelector('.tbi'); if (bi) { bi.classList.toggle('res', inRes); bi.classList.toggle('low', inRes ? bl <= 15e3 : left <= 10e3 && !(room.bank && bankLeft(t) > 0)); }
+  for (const x of ['A', 'B']) { const e = $('bank' + x); if (e) { const v = bankLeft(x); e.textContent = mmss(v); e.parentElement.classList.toggle('on', inRes && x === t); e.parentElement.classList.toggle('out', v <= 0); } }
 }
 setInterval(() => { if (view === 'room') paintTimer(); }, 250);
 function hdrH() { const b = document.querySelector('body>.bar'); if (b) document.documentElement.style.setProperty('--hdrh', b.offsetHeight + 'px'); }
@@ -1162,7 +1174,7 @@ document.addEventListener('click', async e => {
     if (!(await needNick())) return;
     if (!hSeq.some(x => x[0] === 'p')) { toast('В порядке ходов нужен хотя бы один пик'); return; }
     b.disabled = true;
-    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, reg: $('preg').checked, order: $('pord').value, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
+    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, reg: $('preg').checked, order: $('pord').value, reserve: Number(($('rsv') || {}).value) || 0, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
     b.disabled = false;
     if (j.error) toast(j.error); else go('/r/' + j.code);
   }
