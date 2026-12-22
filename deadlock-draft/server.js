@@ -343,6 +343,21 @@ async function steamReturn(req, res, url) {
 const ALPH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 const REG = ['eu', 'ru', 'na', 'sa', 'as', 'oc'];
 const TIMERS = [0, 20, 30, 45, 60, 90];
+// Запас времени на весь драфт (секунды на команду): тратится, когда время хода вышло; когда кончился и он, сайт ходит сам
+const RESERVES = [0, 60, 120, 180, 300];
+function turnTeam(d) {
+  if (d.status === 'draft') { const c = eseq(d)[d.acts.length]; return c ? c[1] : null; }
+  if (d.status === 'pdraft') return pseq(d)[d.pd.picks.length] || null;
+  return null;
+}
+const bankOf = (d, t) => (d.bank && t && d.bank[t] > 0 ? d.bank[t] : 0);
+// Списать с запаса команды время, на которое она превысила обычный ход
+function spend(d) {
+  if (!d.timer || !d.turnAt || !d.bank) return;
+  const t = turnTeam(d); if (!t) return;
+  const over = Date.now() - d.turnAt - d.timer * 1000;
+  if (over > 0) d.bank[t] = Math.max(0, bankOf(d, t) - over);
+}
 const rooms = new Map(); // code -> { d, clients:Set, tm }
 const card = u => ({ uid: u.uid, nick: clean(u.nick, 24) || 'Игрок', avatar: httpsUrl(u.avatar), acc: u.acc || null });
 const eseq = d => (d.flip ? d.seq.map(x => x[0] + (x[1] === 'A' ? 'B' : 'A')) : d.seq);
@@ -391,8 +406,10 @@ function makeRoom(o) {
     seq: o.seq, timer: o.timer, names: o.names, cap: o.cap || { A: null, B: null }, status: o.pd ? (o.reg || o.startAt ? 'reg' : 'gather') : 'wait', flip: !!o.flip,
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
     pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] }, imm: !!(o.pd && o.imm),
+    reserve: RESERVES.includes(Number(o.reserve)) ? Number(o.reserve) : 0, bank: null,
     startAt: o.startAt || 0, mainSize: o.pd && (o.startAt || o.reg) ? 12 : 0, reg: !!(o.pd && (o.reg || o.startAt)), rc: null,
   };
+  if (d.reserve) d.bank = { A: d.reserve * 1000, B: d.reserve * 1000 };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
   rooms.set(code, { d, clients: new Set(), tm: null });
   prune();
@@ -427,7 +444,7 @@ function schedule(R) {
   clearTimeout(R.tm);
   const d = R.d;
   if (!d.timer || !rooms.has(d.code)) return;
-  const wait = Math.max(0, d.turnAt + d.timer * 1000 - Date.now()) + 250;
+  const wait = Math.max(0, d.turnAt + d.timer * 1000 + bankOf(d, turnTeam(d)) - Date.now()) + 250;
   if (d.status === 'draft') { const step = d.acts.length; R.tm = setTimeout(() => autoAct(R, step), wait); }
   else if (d.status === 'pdraft') { const step = d.pd.picks.length; R.tm = setTimeout(() => autoPick(R, step), wait); }
 }
@@ -435,11 +452,12 @@ function autoPick(R, step) {
   const d = R.d;
   if (d.status !== 'pdraft' || d.pd.picks.length !== step) return;
   const av = availPlayers(d);
-  if (av.length) { d.pd.picks.push({ t: pseq(d)[step], uid: av[crypto.randomInt(av.length)].uid }); d.turnAt = Date.now(); d.lastAutoP = step; }
+  if (av.length) { spend(d); d.pd.picks.push({ t: pseq(d)[step], uid: av[crypto.randomInt(av.length)].uid }); d.turnAt = Date.now(); d.lastAutoP = step; }
   pdMaybeEnd(d);
   broadcast(R);
 }
 function applyLock(d, c, h) {
+  spend(d);
   d.hover = null;
   d.acts.push({ s: c[0], t: c[1], h: h || null });
   d.turnAt = Date.now();
@@ -669,7 +687,7 @@ function act(R, u, b) {
       if (!p.ready) return 'Игрок ещё не готов';
       if (teamOf(d, p.uid)) return 'Игрок уже в команде';
       if (reserveSet(d).has(p.uid)) return 'Игрок в резерве';
-      d.pd.picks.push({ t: t2, uid: p.uid }); d.turnAt = Date.now(); pdMaybeEnd(d); return null;
+      spend(d); d.pd.picks.push({ t: t2, uid: p.uid }); d.turnAt = Date.now(); pdMaybeEnd(d); return null;
     }
     case 'bots': {
       // Тест для админа: добивает лобби ботами до 12 и занимает пустые места капитанов
@@ -839,7 +857,7 @@ function altRoom(R) {
   const d = R.d;
   if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
   const n = (d.gameNo || 1) + 1;
-  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt, reg: d.reg });
+  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, reserve: d.reserve, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt, reg: d.reg });
   R2.d.gameNo = n; R2.d.parent = d.code; d.alt = R2.d.code;
   return R2;
 }
@@ -1376,7 +1394,7 @@ async function handle(req, res) {
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
     const sa = Number(b.startAt) || 0;
     if (sa && (sa < Date.now() - 60e3 || sa > Date.now() + 7 * 24 * 3600e3)) return send(res, 400, { error: 'Время начала: от текущего момента до 7 дней вперёд' });
-    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, imm: !!b.imm, reg: b.reg !== false, startAt: sa > Date.now() ? sa : 0 });
+    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, imm: !!b.imm, reg: b.reg !== false, startAt: sa > Date.now() ? sa : 0, reserve: timer ? Number(b.reserve) : 0 });
     saveSoon();
     return send(res, 200, { code: R.d.code });
   }
@@ -1450,7 +1468,7 @@ async function handle(req, res) {
       if (d.next && rooms.has(d.next)) return send(res, 200, { code: d.next });
       const pool = {};
       for (const [k, p] of Object.entries(d.pool || {})) pool[k] = { ...p, ready: false };
-      const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, imm: d.imm, pool });
+      const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, reserve: d.reserve, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, imm: d.imm, pool });
       d.next = N.d.code;
       broadcast(R);
       return send(res, 200, { code: N.d.code });
