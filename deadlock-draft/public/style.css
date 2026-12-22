@@ -571,3 +571,14 @@ button.danger:hover{background:rgba(210,70,63,.26)}
 .tbi.res .tbt::after{content:"идёт запас времени";display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
 @media(max-width:640px){.tbank{flex-basis:100%;margin-left:0;font-size:11px}.tbi.res .tring span{font-size:11px}}
 @media(max-width:640px){.tbi{flex-wrap:wrap}}
+/* пауза драфта */
+.pzb{flex:none}
+.tbpz{flex:none;padding:6px 12px;border-radius:999px;background:rgba(214,178,116,.18);color:var(--gold-2);font:700 13px var(--sans);letter-spacing:.04em}
+.tbi.paused .tring{opacity:.45}
+.tbi.paused .tbt::after{content:"таймер стоит, ходить нельзя";display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--gold)}
+.tbi.paused.res .tbt::after{content:"пауза · запас не тратится"}
+/* календарь и напоминание у регистрации */
+.regcal{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+/* неявки в профиле */
+.pns{display:inline-block;margin-top:8px;padding:3px 10px;border-radius:999px;font-size:13px;background:rgba(232,93,106,.12);color:#F3A9B0}
+@media(max-width:640px){.tbi.paused .tbt::after{display:none}.pzby{display:none}.tbpz{padding:5px 9px;font-size:12px}}
