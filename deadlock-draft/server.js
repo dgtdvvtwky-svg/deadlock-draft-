@@ -443,7 +443,7 @@ function broadcast(R, event = 'state') {
 function schedule(R) {
   clearTimeout(R.tm);
   const d = R.d;
-  if (!d.timer || !rooms.has(d.code)) return;
+  if (!d.timer || !rooms.has(d.code) || d.paused) return;
   const wait = Math.max(0, d.turnAt + d.timer * 1000 + bankOf(d, turnTeam(d)) - Date.now()) + 250;
   if (d.status === 'draft') { const step = d.acts.length; R.tm = setTimeout(() => autoAct(R, step), wait); }
   else if (d.status === 'pdraft') { const step = d.pd.picks.length; R.tm = setTimeout(() => autoPick(R, step), wait); }
@@ -510,7 +510,7 @@ function act(R, u, b) {
       if (d.status === 'reg') return 'Сначала откройте лобби и дождитесь подтверждения готовности';
       if (d.status !== 'wait' && d.status !== 'gather') return 'Драфт уже идёт';
       if (d.imm && d.status === 'gather') return 'В Immortal Draft сначала выбор игроков';
-      d.status = 'draft'; d.turnAt = Date.now(); return null;
+      d.status = 'draft'; d.turnAt = Date.now(); d.paused = null; return null;
     case 'coin': {
       if (!isHost || !(d.status === 'wait' || (pdOn(d) && (d.status === 'gather' || d.status === 'reg')))) return 'Монетку бросает хост до начала драфта героев';
       if (d.coin && Date.now() < d.coin.at + 3400) return 'Монетка ещё летит';
@@ -520,8 +520,23 @@ function act(R, u, b) {
       d.coin = { team: fp[1], at: Date.now(), n: ((d.coin && d.coin.n) || 0) + 1 };
       return null;
     }
+    case 'pause': {
+      // Пауза драфта: таймер и запас стоят, ходить нельзя; после паузы ход продолжается с того же времени
+      if (!isHost && !canModerate(u)) return 'Ставить паузу может хост';
+      if (d.status !== 'draft' && d.status !== 'pdraft') return 'Пауза бывает только во время драфта';
+      if (b.on === false) {
+        if (!d.paused) return null;
+        if (d.turnAt) d.turnAt += Date.now() - d.paused.at;
+        d.paused = null;
+      } else {
+        if (d.paused) return null;
+        d.paused = { at: Date.now(), by: clean(nickOf(u.acc) || u.nick, 24) };
+      }
+      return null;
+    }
     case 'lock': {
       if (d.status !== 'draft') return 'Драфт сейчас не идёт';
+      if (d.paused) return 'Драфт на паузе';
       if (Number(b.step) !== d.acts.length) return 'Этот ход уже сделан';
       const c = eseq(d)[d.acts.length];
       const cap = d.cap[c[1]];
@@ -548,10 +563,10 @@ function act(R, u, b) {
       if (!isHost) return 'Отменять ходы может хост';
       if (pdOn(d) && (d.status === 'pdraft' || (d.status === 'wait' && !d.acts.length))) {
         if (!d.pd.picks.length) return 'Нечего отменять';
-        d.pd.picks.pop(); d.status = 'pdraft'; d.turnAt = Date.now(); return null;
+        d.pd.picks.pop(); d.status = 'pdraft'; d.turnAt = Date.now(); if (d.paused) d.paused.at = d.turnAt; return null;
       }
       if (!d.acts.length) return 'Нечего отменять';
-      d.acts.pop(); d.status = 'draft'; d.turnAt = Date.now(); return null;
+      d.acts.pop(); d.status = 'draft'; d.turnAt = Date.now(); if (d.paused) d.paused.at = d.turnAt; return null;
     case 'slot': {
       const k = String(b.key || '');
       const mm = /^([AB])([0-9])$/.exec(k);
@@ -594,6 +609,8 @@ function act(R, u, b) {
       if (!u.nick) return 'Сначала укажите ник';
       const ex = d.pool[u.uid];
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
+      const nb = !ex && u.acc && !canModerate(u) ? nsBlock(u.acc) : 0;
+      if (nb) return 'У вас ' + NS_MAX + ' неявки за месяц, запись откроется ' + new Date(nb).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Если это ошибка, напишите админу.';
       if (d.movedTo) delete d.movedTo[u.uid];
       d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...(ex && ex.note ? { note: ex.note } : {}) };
       return null;
@@ -649,6 +666,8 @@ function act(R, u, b) {
       if (!u.nick) return 'Сначала укажите ник';
       const ex = d.pool[u.uid];
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
+      const nb = !ex && u.acc && !canModerate(u) ? nsBlock(u.acc) : 0;
+      if (nb) return 'У вас ' + NS_MAX + ' неявки за месяц, запись откроется ' + new Date(nb).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Если это ошибка, напишите админу.';
       if (d.movedTo) delete d.movedTo[u.uid];
       if (ex && teamOf(d, u.uid) && b.ready === false && d.status !== 'gather') return 'Вы уже в команде';
       const isC = ['A', 'B'].some(x => d.cap[x] && d.cap[x].uid === u.uid);
@@ -675,9 +694,10 @@ function act(R, u, b) {
       if (d.status !== 'gather') return 'Выбор игроков уже идёт';
       if (!d.cap.A || !d.cap.B) return 'Нужны оба капитана';
       if (!availPlayers(d).length) return 'Нет готовых игроков';
-      d.status = 'pdraft'; d.turnAt = Date.now(); pdMaybeEnd(d); return null;
+      d.status = 'pdraft'; d.turnAt = Date.now(); d.paused = null; pdMaybeEnd(d); return null;
     case 'ppick': {
       if (d.status !== 'pdraft') return 'Сейчас не выбор игроков';
+      if (d.paused) return 'Драфт на паузе';
       if (Number(b.step) !== d.pd.picks.length) return 'Этот выбор уже сделан';
       const t2 = pseq(d)[d.pd.picks.length];
       const cap = d.cap[t2];
@@ -739,8 +759,8 @@ const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < RE
 const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
 const BOOT = Date.now(); // время запуска сервера: по нему браузер владельца понимает, что был перезапуск
-let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null };
-try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, ...a }; } catch (e) { /* пусто */ }
+let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {} };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, noshow: {}, ...a }; } catch (e) { /* пусто */ }
 const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc))); // владелец сайта
 // Выданные владельцем админы: ники, баны и статус стримера через админ-панель
 const isMod = u => !!(u && u.acc && admin.mods && admin.mods[Number(u.acc)]);
@@ -755,13 +775,25 @@ function logA(u, a, t) {
   admin.log.push({ at: Date.now(), by: clean(nickOf(u && u.acc) || (u && u.nick), 40) || 'админ', a: clean(a, 60), t: clean(t, 80) });
   if (admin.log.length > 300) admin.log = admin.log.slice(-300);
 }
+// Неявки: записался, но не подтвердил готовность, когда хост открыл лобби. 3 за 30 дней = запись закрыта на 7 дней с последней
+const NS_WIN = 30 * 864e5, NS_MAX = 3, NS_BLOCK = 7 * 864e5;
+const nsList = acc => ((admin.noshow && admin.noshow[acc] && admin.noshow[acc].t) || []).filter(t => Date.now() - t < NS_WIN);
+function nsBlock(acc) { const l = nsList(acc); return l.length >= NS_MAX && Date.now() - l[l.length - 1] < NS_BLOCK ? l[l.length - 1] + NS_BLOCK : 0; }
+function noShow(d, p) {
+  if (!p || !p.acc || String(p.uid).startsWith('bot:') || p.byAdmin) return;
+  admin.noshow = admin.noshow || {};
+  const x = admin.noshow[p.acc] || (admin.noshow[p.acc] = { nick: '', t: [] });
+  x.nick = clean(nickOf(p.acc) || p.nick, 40); x.t = [...x.t.filter(t => Date.now() - t < NS_WIN), Date.now()].slice(-10);
+  saveAdmin();
+}
 const annOn = () => (admin.ann && admin.ann.text && (!admin.ann.until || admin.ann.until > Date.now()) ? admin.ann : null);
 function saveAdmin() {
   admin.v = Date.now();
   fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
 }
 function cleanAdmin(a) {
-  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null };
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {} };
+  for (const [k, x] of Object.entries((a && a.noshow) || {}).slice(0, 3000)) if (/^\d{1,10}$/.test(k) && x && Array.isArray(x.t)) o.noshow[k] = { nick: clean(x.nick, 40), t: x.t.map(Number).filter(Boolean).slice(-10) };
   if (a && Array.isArray(a.log)) o.log = a.log.slice(-300).filter(x => x && x.at).map(x => ({ at: Number(x.at) || 0, by: clean(x.by, 40), a: clean(x.a, 60), t: clean(x.t, 80) }));
   if (a && a.ann && clean(a.ann.text, 200)) o.ann = { text: clean(a.ann.text, 200), url: streamUrl(a.ann.url), at: Number(a.ann.at) || 0, until: Number(a.ann.until) || 0 };
   for (const [k, x] of Object.entries((a && a.mods) || {}).slice(0, 100)) if (/^\d{1,10}$/.test(k) && x) o.mods[k] = { nick: clean(x.nick, 40), at: Number(x.at) || 0 };
@@ -912,7 +944,8 @@ function tickReg() {
     let ch = false;
     if (d.status === 'gather' && d.rc && !d.rc.done && now >= d.rc.until) {
       d.rc.done = true; ch = true;
-      for (const [uid, p] of Object.entries(d.pool || {})) if (!p.ready && !teamOf(d, uid)) delete d.pool[uid];
+      const rs = reserveSet(d);
+      for (const [uid, p] of Object.entries(d.pool || {})) if (!p.ready && !teamOf(d, uid)) { if (!rs.has(uid)) noShow(d, p); delete d.pool[uid]; }
     }
     if (fillFromAlt(R)) ch = true;
     if (ch) broadcast(R);
@@ -1234,6 +1267,14 @@ async function handle(req, res) {
       if (n) { logA(u, 'вернул комнаты после перезапуска', String(n)); saveAdmin(); saveSoon(); }
       return send(res, 200, { ok: true, restored: n });
     }
+    if (p === '/api/admin/noshow' && M === 'POST') {
+      const acc = Number(b.acc) || 0;
+      if (!acc) return send(res, 400, { error: 'Нет аккаунта' });
+      if (admin.noshow) delete admin.noshow[acc];
+      logA(u, 'сбросил неявки', nickOf(acc) || clean(b.nick, 40) || 'игрок ' + acc);
+      saveAdmin();
+      return send(res, 200, { ok: true, state: admin });
+    }
     if (p === '/api/admin/ann' && M === 'POST') {
       const text = clean(b.text, 200), days = [1, 3, 7].includes(Number(b.days)) ? Number(b.days) : 0;
       admin.ann = text ? { text, url: streamUrl(b.url), at: Date.now(), until: days ? Date.now() + days * 864e5 : 0 } : null;
@@ -1354,8 +1395,8 @@ async function handle(req, res) {
     const extra = { nw, heal, dur, avgPlace: pn ? +(place / pn).toFixed(1) : 0, commonPlace: common ? Number(common[0]) : 0 };
     const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
     const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).then(pi => (pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi)).catch(() => null)]);
-    const adm = canModerate(u) ? { banned: banOn(admin.bans['a:' + acc]), streamer: admin.streamers[acc] || null } : null;
-    return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, admin: adm });
+    const adm = canModerate(u) ? { banned: banOn(admin.bans['a:' + acc]), streamer: admin.streamers[acc] || null, nsUntil: nsBlock(acc) } : null;
+    return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, admin: adm });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
     const A = String(url.searchParams.get('a') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
@@ -1399,6 +1440,21 @@ async function handle(req, res) {
     return send(res, 200, { code: R.d.code });
   }
 
+  m = /^\/api\/rooms\/([A-Z0-9]{4,6})\.ics$/.exec(p);
+  if (m && M === 'GET') {
+    // Файл для календаря: событие на время кастомки с напоминанием за 15 минут
+    const R = rooms.get(m[1]);
+    if (!R || !R.d.startAt) return send(res, 404, { error: 'У этой кастомки нет времени начала' });
+    const d = R.d, f = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const url = (process.env.RENDER_EXTERNAL_URL || ('https://' + (req.headers.host || ''))).replace(/\/$/, '') + '/r/' + d.code;
+    const esc2 = x => String(x).replace(/[\\;,]/g, c => '\\' + c).replace(/\r?\n/g, ' ');
+    const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//QissMe Customs//RU', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT',
+      'UID:' + d.code + '-' + d.createdAt + '@qissme', 'DTSTAMP:' + f(Date.now()), 'DTSTART:' + f(d.startAt), 'DTEND:' + f(d.startAt + 2 * 3600e3),
+      'SUMMARY:' + esc2('Кастомка Deadlock · QissMe Customs'), 'DESCRIPTION:' + esc2('Хост ' + (nickOf(accOfUid(d.host)) || d.hostNick) + '. Комната: ' + url), 'URL:' + url,
+      'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:' + esc2('Через 15 минут кастомка'), 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n') + '\r\n';
+    res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8', 'Content-Disposition': 'attachment; filename="qissme-' + d.code + '.ics"', 'Cache-Control': 'no-store' });
+    return res.end(ics);
+  }
   m = /^\/api\/rooms\/([A-Z0-9]{4,6})(\/events|\/act|\/rematch|\/botlobby)?$/.exec(p);
   if (m) {
     const R = rooms.get(m[1]);
