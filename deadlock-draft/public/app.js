@@ -158,6 +158,29 @@ function startFlash(m) { if (titleT) return; let on = false; titleT = setInterva
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stopFlash(); });
 document.addEventListener('pointerdown', () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { /* нет звука */ } }, { once: true });
 function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().length; if (room.status === 'pdraft' && canPick()) return 'p' + ppicks().length; const mp = myP(); if (rcLeft() && mp && !mp.ready && !teamOf(me.uid)) return 'r' + room.rc.at; return ''; }
+/* уведомления браузера: ход, подтверждение готовности, напоминание о кастомке (пока сайт открыт хоть в одной вкладке) */
+const canNote = () => 'Notification' in window && Notification.permission === 'granted';
+function note(t, body, tag) { if (!canNote()) return; try { const n = new Notification(t, { body, tag, icon: '/favicon.svg?v=4' }); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* телефон без поддержки */ } }
+function remGet() { try { return JSON.parse(localStorage.getItem('dlk_rem') || '{}'); } catch (e) { return {}; } }
+function remSet(o) { try { localStorage.setItem('dlk_rem', JSON.stringify(o)); } catch (e) { /* нет хранилища */ } }
+async function remindToggle() {
+  if (!room || !room.startAt) return;
+  const r = remGet();
+  if (r[code]) { delete r[code]; remSet(r); toast('Напоминание выключено'); render(); return; }
+  if (!('Notification' in window)) { toast('Этот браузер не умеет уведомления. Добавьте кастомку в календарь'); return; }
+  let perm = Notification.permission;
+  if (perm === 'default') { try { perm = await Notification.requestPermission(); } catch (e) { perm = 'denied'; } }
+  if (perm !== 'granted') { toast('Уведомления запрещены в браузере. Добавьте кастомку в календарь'); return; }
+  r[code] = room.startAt; remSet(r); toast('Напомним за 10 минут, если сайт будет открыт'); render();
+}
+setInterval(() => {
+  const r = remGet(), now = Date.now(); let ch = false;
+  for (const [c, t] of Object.entries(r)) {
+    if (now > t + 3600e3) { delete r[c]; ch = true; continue; }
+    if (now >= t - 10 * 60e3) { note('Через 10 минут кастомка', 'Заходите в комнату #' + c + ' на QissMe Customs', 'rem' + c); if (!muted) beep(); delete r[c]; ch = true; }
+  }
+  if (ch) remSet(r);
+}, 20e3);
 function turnAlert() {
   const k = myTurnKey();
   if (!k) { lastAlert = ''; stopFlash(); return; }
@@ -165,7 +188,7 @@ function turnAlert() {
   lastAlert = k;
   if (!muted) beep();
   try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* нет вибрации */ }
-  if (document.hidden) startFlash(k[0] === 'r' ? '● Подтвердите готовность!' : '');
+  if (document.hidden) { startFlash(k[0] === 'r' ? '● Подтвердите готовность!' : ''); note(k[0] === 'r' ? 'Подтвердите готовность' : 'Ваш ход в драфте', k[0] === 'r' ? 'Хост открыл лобби, у вас 2 минуты' : 'QissMe Customs · комната #' + code, 'turn' + code); }
 }
 function sendHover(h) { if (!canAct() || h === hoverSent) return; hoverSent = h; api('/api/rooms/' + code + '/act', { type: 'hover', hero: h }); }
 /* ---------- картинка для Discord ---------- */
@@ -312,12 +335,12 @@ function paintProfile() {
       <button class="small ${j.admin.banned ? '' : 'danger'}" data-a="adban" data-acc="${acc}" data-nick="${esc(name)}" data-on="${j.admin.banned ? 0 : 1}">${j.admin.banned ? 'Разбанить' : 'Забанить на сайте'}</button>
       <input id="pstrurl" placeholder="Ссылка на стрим (Twitch, YouTube…)" value="${esc((j.admin.streamer && j.admin.streamer.url) || '')}">
       <button class="small" data-a="adstrsave" data-acc="${acc}" data-nick="${esc(name)}" data-src="pstrurl">${j.admin.streamer ? 'Сохранить стрим' : 'Сделать стримером'}</button>
-      ${j.admin.streamer ? `<button class="small ghost" data-a="adstroff" data-acc="${acc}">Снять статус стримера</button>` : ''}${j.admin.banned ? '<span class="tag ban">Заблокирован</span>' : ''}</div>` : '';
+      ${j.admin.streamer ? `<button class="small ghost" data-a="adstroff" data-acc="${acc}">Снять статус стримера</button>` : ''}${j.admin.banned ? '<span class="tag ban">Заблокирован</span>' : ''}${j.noshow ? `<button class="small ghost" data-a="nsreset" data-acc="${acc}" data-nick="${esc(name)}">Сбросить неявки</button>` : ''}${j.admin.nsUntil ? `<span class="tag ban">Запись закрыта до ${esc(new Date(j.admin.nsUntil).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }))}</span>` : ''}</div>` : '';
   const head = `<section class="card phero">
     <div class="pav">${av ? `<img src="${esc(av)}" alt="">` : '<span class="av l"></span>'}</div>
     <div class="pmain"><div class="pname"><h1>${esc(name)}</h1>${strB(acc)}${st && safeUrl(st.url) ? `<a class="btn small strbtn" href="${esc(st.url)}" target="_blank" rel="noopener">Смотреть стрим</a>` : ''}</div>
       <div class="plinks">${P.statlocker ? `<a href="${esc(safeUrl(P.statlocker))}" target="_blank" rel="noopener">StatLocker ↗</a>` : ''}<a href="https://steamcommunity.com/profiles/${(BigInt(acc) + 76561197960265728n).toString()}" target="_blank" rel="noopener">Steam ↗</a><span class="mu sm">ID ${acc}</span></div>
-      ${rank}</div>
+      ${rank}${j.noshow ? `<span class="pns" title="Записался, но не подтвердил готовность, когда открыли лобби">Неявки за месяц: <b>${Number(j.noshow)}</b></span>` : ''}</div>
     <div class="pplace"><span class="lbl">Место в матче</span>${T.commonPlace ? `<span class="mu sm">чаще всего</span><b>${T.commonPlace}-е</b><span class="mu sm">в среднем</span><b>${T.avgPlace}</b>` : '<span class="mu sm">нет данных</span>'}</div>
     <div class="ptop"><span class="lbl">Топ героев</span>${top || '<span class="mu sm">нет игр в рейтинге</span>'}<span class="mu xs">рейтинг за сезон</span></div>
     ${adm}</section>`;
@@ -454,6 +477,9 @@ function paintAdmin() {
         <span class="mu sm">Админы могут менять ники, банить и выдавать статус стримера. Выдавать админку может только владелец сайта.</span></div>
       <div class="card"><h2>Стримеры · ${strs.length}</h2>${strs.length ? strs.map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> ${strB(Number(a))} ${safeUrl(x.url) ? `<a class="sm" href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40))}</a>` : '<span class="mu sm">без ссылки</span>'}</span><span class="adb"><button class="small ghost" data-a="adstroff" data-acc="${a}">Снять</button></span></div>`).join('') : '<p class="mu">Стримеров пока нет.</p>'}
         <span class="mu sm">Значок «Стример» виден рядом с ником в комнатах, регистрации, статистике и профиле. Если указана ссылка, значок ведёт на стрим.</span></div>
+      ${(() => { const W = 30 * 864e5, ns = Object.entries(st.noshow || {}).map(([a, x]) => ({ acc: Number(a), nick: x.nick, t: (x.t || []).filter(v => Date.now() - v < W) })).filter(x => x.t.length).sort((a, b) => b.t.length - a.t.length || b.t[b.t.length - 1] - a.t[a.t.length - 1]);
+        return `<div class="card"><h2>Неявки · ${ns.length}</h2>${ns.length ? ns.map(x => { const blk = x.t.length >= 3 && Date.now() - x.t[x.t.length - 1] < 7 * 864e5; return `<div class="adrow${blk ? ' isban' : ''}"><span class="adn"><b>${esc(x.nick || 'игрок ' + x.acc)}</b> <a href="/p/${x.acc}" data-link class="sm">профиль</a><span class="mu sm"> · за месяц: ${x.t.length} · последняя ${esc(dt(x.t[x.t.length - 1]))}${blk ? ` · запись закрыта до ${esc(dt(x.t[x.t.length - 1] + 7 * 864e5))}` : ''}</span></span><span class="adb"><button class="small ghost" data-a="nsreset" data-acc="${x.acc}" data-nick="${esc(x.nick || '')}">Сбросить</button></span></div>`; }).join('') : '<p class="mu">Все приходят.</p>'}
+        <span class="mu sm">Неявка: записался в основной состав, но не подтвердил готовность, когда открыли лобби. 3 неявки за 30 дней закрывают запись на 7 дней. Записанных админом и запасных это не касается.</span></div>`; })()}
       <div class="card"><h2>Журнал</h2>${log.length ? `<div class="adlog">${log.map(x => `<div><span class="mu sm">${esc(dt(x.at))}</span> <b>${esc(x.by)}</b> ${esc(x.a)}${x.t ? ': ' + esc(x.t) : ''}</div>`).join('')}</div>` : '<p class="mu">Пока пусто.</p>'}
         <span class="mu sm">Кто кого забанил, кому сменил ник, кого записал на игру. Последние 40 действий.</span></div>
       <div class="note"><span>Бесплатный сервер стирает данные при перезапуске. Копия банов и стримеров хранится в этом браузере и возвращается на сервер, когда вы открываете сайт.</span></div>
@@ -613,7 +639,7 @@ const isHost = () => !!room && (room.host === me.uid || !!me.admin);
 const botCap = cp => !!(cp && String(cp.uid || '').startsWith('bot:'));
 const isCap = t => { const c = capOf(t); return !!c && c.uid === me.uid; };
 const lob = () => (room && room.lobby) || { slots: {}, ready: {} };
-function canAct() { if (!room || room.status !== 'draft') return false; const c = curStep(); if (!c) return false; const cp = capOf(c[1]); return cp && !botCap(cp) ? cp.uid === me.uid : isHost(); }
+function canAct() { if (!room || room.status !== 'draft' || room.paused) return false; const c = curStep(); if (!c) return false; const cp = capOf(c[1]); return cp && !botCap(cp) ? cp.uid === me.uid : isHost(); }
 const pdOn = () => !!(room && room.pd && room.pd.on);
 const poolL = () => (room && Array.isArray(room.pool) ? room.pool : []);
 const preReg = () => !!(room && room.status === 'reg');
@@ -631,7 +657,7 @@ function pseq() {
 const teamUids = t => [capOf(t) && capOf(t).uid, ...ppicks().filter(p => p.t === t).map(p => p.uid)].filter(Boolean);
 const teamOf = uid => ['A', 'B'].find(t => teamUids(t).includes(uid)) || null;
 const pcur = () => (room && room.status === 'pdraft' ? pseq()[ppicks().length] : null);
-function canPick() { const t = pcur(); if (!t) return false; const cp = capOf(t); return cp && !botCap(cp) ? cp.uid === me.uid : isHost(); }
+function canPick() { if (room && room.paused) return false; const t = pcur(); if (!t) return false; const cp = capOf(t); return cp && !botCap(cp) ? cp.uid === me.uid : isHost(); }
 const myTeamT = () => (isCap('A') ? 'A' : isCap('B') ? 'B' : teamOf(me.uid));
 const pcard = uid => poolL().find(p => p.uid === uid) || ['A', 'B'].map(capOf).find(c => c && c.uid === uid) || null;
 const myP = () => poolL().find(p => p.uid === me.uid) || null;
@@ -842,11 +868,12 @@ async function adregDo() {
 // Закреплённая полоса хода с таймером: видна всегда, даже когда листаешь героев или игроков
 /* запас времени: сколько осталось у команды прямо сейчас (у той, чей ход, он тает после конца обычного времени) */
 const turnT = () => (room && room.status === 'pdraft' ? pcur() : room && room.status === 'draft' && curStep() ? curStep()[1] : null);
+const nowS = () => (room && room.paused ? Number(room.paused.at) : Date.now() + offset);
 function bankLeft(t) {
   if (!room || !room.bank || !room.timer) return 0;
   const b = Math.max(0, Number(room.bank[t]) || 0);
   if (t !== turnT()) return b;
-  const over = Date.now() + offset - (Number(room.turnAt) || 0) - room.timer * 1000;
+  const over = nowS() - (Number(room.turnAt) || 0) - room.timer * 1000;
   return Math.max(0, b - Math.max(0, over));
 }
 const bankHTML = () => (room && room.bank && room.timer && room.reserve ? `<span class="tbank" title="Запас времени на весь драфт: тратится, когда время хода вышло">Запас ${['A', 'B'].map(t => `<span style="--tc:${tc(t)}"><i></i>${esc(tname(t))} <b id="bank${t}">${mmss(bankLeft(t))}</b></span>`).join('')}</span>` : '');
@@ -856,11 +883,12 @@ function tbarHTML() {
   else if (room.status === 'draft') { const c = curStep(); if (!c) return ''; t = c[1]; lbl = `Ход ${acts().length + 1} из ${eseq().length}`; what = c[0] === 'b' ? 'банит' : 'выбирает героя'; mine = canAct(); }
   else return '';
   const hv = room.status === 'draft' && room.hover && room.hover.step === acts().length && HM[room.hover.h] && !canAct() ? HM[room.hover.h] : null;
-  return `<div class="tbi${mine ? ' mine' : ''}" style="--tc:${tc(t)}">
+  const pz = room.paused, pzb = room.timer && (isHost() || me.mod) ? `<button class="small ${pz ? 'pri' : 'ghost'} pzb" data-a="pause" data-on="${pz ? 0 : 1}">${pz ? 'Продолжить' : 'Пауза'}</button>` : '';
+  return `<div class="tbi${mine ? ' mine' : ''}${pz ? ' paused' : ''}" style="--tc:${tc(t)}">
     ${room.timer ? `<div class="tring"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="27" fill="none" stroke="rgba(255,255,255,.1)" stroke-width="6"/><circle id="tring" cx="32" cy="32" r="27" fill="none" stroke="${tc(t)}" stroke-width="6" stroke-linecap="round" stroke-dasharray="169.6"/></svg><span id="tsec"></span></div>` : ''}
     <div class="tbt"><span class="mu sm">${lbl}</span><b>${esc(tname(t))} <span>${what}</span></b></div>
     ${hv ? `<span class="hvl">${em(hv, 'xs')}<b>${esc(hv.name)}</b></span>` : ''}
-    ${mine ? '<span class="tbme">Ваш ход</span>' : ''}${bankHTML()}</div>`;
+    ${pz ? `<span class="tbpz">Пауза${pz.by ? `<span class="pzby"> · ${esc(pz.by)}</span>` : ''}</span>` : mine ? '<span class="tbme">Ваш ход</span>' : ''}${bankHTML()}${pzb}</div>`;
 }
 function turnHTML() {
   if (room.status === 'reg') {
@@ -1022,6 +1050,9 @@ function regHTML() {
   const pl = poolL().slice().sort((a, b) => (a.at || 0) - (b.at || 0)), mine = myP(), host = isHost(), M = room.mainSize || 12;
   const games = Math.floor(pl.length / M), spare = pl.length - Math.max(1, games) * M;
   const when = room.startAt ? `<span>Начало: <b>${esc(whenTxt(room.startAt))}</b></span>` : '';
+  const gd = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const gcal = room.startAt ? 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Кастомка Deadlock · QissMe Customs') + '&dates=' + gd(room.startAt) + '/' + gd(room.startAt + 2 * 3600e3) + '&details=' + encodeURIComponent(location.origin + '/r/' + code) : '';
+  const cal = room.startAt && room.startAt > Date.now() + offset ? `<div class="regcal"><span class="mu sm">Чтобы не забыть:</span><a class="btn small ghost" href="/api/rooms/${esc(code)}.ics">Добавить в календарь</a><a class="btn small ghost" href="${esc(gcal)}" target="_blank" rel="noopener">Google Календарь</a>${'Notification' in window ? `<button class="small ${remGet()[code] ? 'pri' : 'ghost'}" data-a="remind">${remGet()[code] ? 'Напомню за 10 минут ✓' : 'Напомнить за 10 минут'}</button>` : ''}</div>` : '';
   const me1 = !mine
     ? '<button class="pri big" data-a="pjoin">Зарегистрироваться</button>'
     : `<span class="regok">Вы зарегистрированы ✓</span><button class="ghost small" data-a="pleave">Отменить регистрацию</button><label class="rgnote"><span class="mu sm">Роль или герои, если есть пожелания</span><input id="pnote" maxlength="40" autocomplete="off" placeholder="Например: саппорт, Виндикта" value="${esc(mine.note || '')}"></label>`;
@@ -1044,7 +1075,7 @@ function regHTML() {
   return `<section class="card regpage">
     <div class="reghead"><div><span class="eyebrow">Регистрация на игру</span><h1>${esc(room.hostNick)} собирает игру</h1>
       <div class="regmeta"><span>Зарегистрировано: <b>${pl.length}</b>${pl.length <= M ? ` из ${M}` : ` · игр: ${games}${spare > 0 ? ` · запасных: ${spare}` : ''}`}</span>${when}<span>Лобби создаст хост</span></div></div>
-      <div class="regme">${me1}</div></div>
+      <div class="regme">${me1}</div>${cal}</div>
     ${hostBox}
     ${pl.length ? `<div class="rglist">${rows}</div>` : '<div class="empty"><span>Пока никто не зарегистрировался. Отправьте ссылку на эту страницу в Discord.</span></div>'}
     <span class="mu sm">Регистрация ни к чему не обязывает до создания лобби. Когда хост создаст лобби, сайт подаст сигнал, и нужно будет подтвердить готовность.</span>
@@ -1109,7 +1140,7 @@ function render() {
 function paintTimer() {
   const rs = $('rcsec'); if (rs) { const l = rcLeft(); rs.textContent = mmss(l); rs.classList.toggle('low', l < 30e3); if (!l && room && room.rc && !room.rc.done) rs.textContent = '0:00'; }
   if (!room || (room.status !== 'draft' && room.status !== 'pdraft') || !room.timer) return;
-  const tot = room.timer * 1000, left = Math.max(0, (Number(room.turnAt) || 0) + tot - (Date.now() + offset));
+  const tot = room.timer * 1000, left = Math.max(0, (Number(room.turnAt) || 0) + tot - nowS());
   const r = $('tring'), s = $('tsec'), t = turnT(), bl = left > 0 ? 0 : bankLeft(t), full = (room.reserve || 0) * 1000, inRes = left <= 0 && bl > 0;
   if (r) r.style.strokeDashoffset = String(169.6 * (1 - (inRes ? bl / (full || 1) : left / tot)));
   if (s) s.textContent = inRes ? mmss(bl) : Math.ceil(left / 1000);
@@ -1197,6 +1228,9 @@ document.addEventListener('click', async e => {
   else if (a === 'unbots') act({ type: 'unbots' });
   else if (a === 'pairs') act({ type: 'pairs' });
   else if (a === 'adreg') adregDo();
+  else if (a === 'pause') { const on = b.dataset.on === '1'; act({ type: 'pause', on }).then(j => { if (j && !j.error) toast(on ? 'Драфт на паузе: таймер стоит' : 'Драфт продолжается'); }); }
+  else if (a === 'remind') remindToggle();
+  else if (a === 'nsreset') { const j = await adminAct('/api/admin/noshow', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '' }); if (j) { toast('Неявки сброшены'); if (view === 'admin' && AD) paintAdmin(); if (view === 'stats' && PV) { PV.noshow = 0; if (PV.admin) PV.admin.nsUntil = 0; paintProfile(); } } }
   else if (a === 'rmsg') rmsgDo(false);
   else if (a === 'rmsgoff') rmsgDo(true);
   else if (a === 'reglist') copy(regList(), 'Список скопирован: вставьте его в Discord');
