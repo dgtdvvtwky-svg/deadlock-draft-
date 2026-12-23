@@ -789,8 +789,8 @@ const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < RE
 const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
 const BOOT = Date.now(); // время запуска сервера: по нему браузер владельца понимает, что был перезапуск
-let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: false, hosts: {}, mvpv: {} };
-try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: false, hosts: {}, mvpv: {}, ...a }; } catch (e) { /* пусто */ }
+let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: false, hosts: {}, mvpv: {}, fav: {} };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: false, hosts: {}, mvpv: {}, fav: {}, ...a }; } catch (e) { /* пусто */ }
 const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc))); // владелец сайта
 // Выданные владельцем админы: ники, баны и статус стримера через админ-панель
 const isMod = u => !!(u && u.acc && admin.mods && admin.mods[Number(u.acc)]);
@@ -822,7 +822,8 @@ function saveAdmin() {
   fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
 }
 function cleanAdmin(a) {
-  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: !!(a && a.hostsOnly), hosts: {}, mvpv: {} };
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: !!(a && a.hostsOnly), hosts: {}, mvpv: {}, fav: {} };
+  for (const [k, x] of Object.entries((a && a.fav) || {}).slice(0, 5000)) if (/^\d{1,10}$/.test(k) && Array.isArray(x)) o.fav[k] = x.map(Number).filter(n => n > 0 && n < 1000).slice(0, 3);
   if (a && Array.isArray(a.heroOff)) o.heroOff = a.heroOff.map(x => clean(x, 40)).filter(Boolean).slice(0, 80);
   for (const [k, x] of Object.entries((a && a.hosts) || {}).slice(0, 500)) if (/^\d{1,10}$/.test(k) && x) o.hosts[k] = { nick: clean(x.nick, 40), at: Number(x.at) || 0 };
   for (const [k, x] of Object.entries((a && a.mvpv) || {}).slice(0, 5000)) if (/^\d{1,10}$/.test(k) && Number(x) > 0) o.mvpv[k] = Math.min(1e6, Number(x) | 0);
@@ -1052,7 +1053,7 @@ function limited(key, ms) {
 let ICONS = {}; try { ICONS = require('./icons.js'); } catch (e) { /* нет значков */ }
 function serveStatic(req, res, p) {
   if (ICONS[p]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS }); res.end(Buffer.from(ICONS[p], 'base64')); return; }
-  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|m\/\d{6,12}|p\/\d{1,10})\/?$/.test(p) ? '/index.html' : p;
+  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
   fs.readFile(f, (err, buf) => {
@@ -1195,7 +1196,41 @@ function h2h(list, a, b) {
   return r;
 }
 const slim = s => ({ id: s.id, start: s.start, dur: s.dur, win: s.win, mvp: (s.players.find(p => p.mvp === 1) || {}).acc || 0,
-  t0: s.players.filter(p => p.team === 0).map(p => p.acc), t1: s.players.filter(p => p.team === 1).map(p => p.acc) });
+  t0: s.players.filter(p => p.team === 0).map(p => p.acc), t1: s.players.filter(p => p.team === 1).map(p => p.acc),
+  h0: s.players.filter(p => p.team === 0).map(p => p.hero), h1: s.players.filter(p => p.team === 1).map(p => p.hero) });
+// Сводка по героям в наших кастомках: сколько раз брали, винрейт, средние показатели
+function heroAgg(list) {
+  const t = {};
+  for (const s of list) for (const p of s.players) {
+    if (!p.hero) continue;
+    const x = t[p.hero] || (t[p.hero] = { id: p.hero, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, nw: 0, pl: new Set() });
+    x.g++; if (p.team === s.win) x.w++; x.k += p.k; x.d += p.d; x.a += p.a; x.dmg += p.dmg; x.nw += p.nw; if (p.acc) x.pl.add(p.acc);
+  }
+  return Object.values(t).map(x => ({ ...x, pl: x.pl.size })).sort((a, b) => b.g - a.g || b.w - a.w);
+}
+// Рекорды одной игры и серии побед; acc — только для этого игрока
+function recordsOf(list, acc) {
+  const best = {}; const put = (key, v, s, p) => { if (v > 0 && (!best[key] || v > best[key].v)) best[key] = { v, id: s.id, start: s.start, acc: p ? p.acc : 0, hero: p ? p.hero : 0 }; };
+  for (const s of list) {
+    for (const p of s.players) {
+      if (!p.acc || (acc && p.acc !== acc)) continue;
+      put('k', p.k, s, p); put('a', p.a, s, p); put('dmg', p.dmg, s, p); put('nw', p.nw, s, p); put('heal', p.heal, s, p);
+      put('kda', Math.round(((p.k + p.a) / Math.max(1, p.d)) * 10) / 10, s, p);
+    }
+    if (!acc || s.players.some(p => p.acc === acc)) put('dur', s.dur, s, null);
+  }
+  // Серии побед: по каждому игроку подряд с самой старой игры
+  const streak = {}, cur = {};
+  for (const s of [...list].sort((a, b) => a.start - b.start)) for (const p of s.players) {
+    if (!p.acc || (acc && p.acc !== acc)) continue;
+    if (p.team === s.win) { cur[p.acc] = (cur[p.acc] || 0) + 1; if (!streak[p.acc] || cur[p.acc] > streak[p.acc].v) streak[p.acc] = { v: cur[p.acc], acc: p.acc, start: s.start, id: s.id }; } else cur[p.acc] = 0;
+  }
+  const ws = Object.values(streak).sort((a, b) => b.v - a.v)[0];
+  if (ws) best.streak = ws;
+  if (acc) best.now = cur[acc] || 0;
+  return best;
+}
+const ladder = list => Object.values(playerAgg(list)).sort((a, b) => b.w - a.w || b.mvp - a.mvp || b.g - a.g);
 
 /* ---------- Лобби через бота Deadlock API ---------- */
 const BOT_REG = { eu: 'europe', ru: 'eu_east', na: 'us_east', sa: 'south_america', as: 'singapore', oc: 'australia' };
@@ -1411,9 +1446,27 @@ async function handle(req, res) {
   if (p === '/api/stats' && M === 'GET') {
     scanStats(false).catch(() => {});
     const list = ourMatches();
-    const agg = Object.values(playerAgg(list)).sort((a, b) => b.w - a.w || b.mvp - a.mvp || b.g - a.g);
-    const nm = await namesFor(agg.map(x => x.acc));
-    return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 60).map(slim), players: agg, names: nm });
+    const agg = ladder(list);
+    const rec = recordsOf(list, 0);
+    const nm = await namesFor([...agg.map(x => x.acc), ...Object.values(rec).map(r => r.acc).filter(Boolean)]);
+    return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 200).map(slim), players: agg, heroes: heroAgg(list), records: rec, names: nm });
+  }
+  let hm = /^\/api\/stats\/hero\/(\d{1,4})$/.exec(p);
+  if (hm && M === 'GET') {
+    // Страница героя: как он играет в наших кастомках и кто на нём лучше всех
+    const id = Number(hm[1]), list = ourMatches();
+    const all = heroAgg(list), me = all.find(x => x.id === id) || { id, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, nw: 0, pl: 0 };
+    const pl = {};
+    for (const s of list) for (const x of s.players) {
+      if (x.hero !== id || !x.acc) continue;
+      const r = pl[x.acc] || (pl[x.acc] = { acc: x.acc, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, mvp: 0 });
+      r.g++; if (x.team === s.win) r.w++; r.k += x.k; r.d += x.d; r.a += x.a; r.dmg += x.dmg; if (x.mvp === 1) r.mvp++;
+    }
+    const best = Object.values(pl).sort((a, b) => b.g - a.g || b.w - a.w).slice(0, 30);
+    const games = list.filter(s => s.players.some(x => x.hero === id)).slice(0, 30).map(s => { const x = s.players.find(y => y.hero === id); return { ...slim(s), who: x }; });
+    const total = list.length;
+    const nm = await namesFor([...best.map(b => b.acc), ...games.map(g => g.who.acc)]);
+    return send(res, 200, { hero: me, rank: all.findIndex(x => x.id === id) + 1, heroes: all.length, total, best, games, names: nm });
   }
   let sm = /^\/api\/stats\/match\/(\d{6,12})$/.exec(p);
   if (sm && M === 'GET') {
@@ -1422,6 +1475,19 @@ async function handle(req, res) {
     if (!s) return send(res, 404, { error: 'Матч пока не найден в Deadlock API. Данные появляются через 5–120 минут после игры' });
     const nm = await namesFor(s.players.map(p => p.acc));
     return send(res, 200, { match: s, ours: ours(s), names: nm });
+  }
+  if (p === '/api/me/fav' && M === 'POST') {
+    // Витрина профиля: игрок сам выбирает 3 любимых героев
+    if (!u.acc) return send(res, 403, { error: 'Войдите через Steam, чтобы настроить профиль' });
+    if (limited('fav:' + u.uid, 1500)) return send(res, 429, { error: 'Слишком часто' });
+    const b = await readBody(req);
+    const ok = new Set(roster.map(h => h.heroId).filter(Boolean));
+    const ids = [...new Set((Array.isArray(b.heroes) ? b.heroes : []).map(Number).filter(n => ok.has(n)))].slice(0, 3);
+    const a = mainAcc(u.acc);
+    admin.fav = admin.fav || {};
+    if (ids.length) admin.fav[a] = ids; else delete admin.fav[a];
+    saveAdmin();
+    return send(res, 200, { ok: true, fav: ids });
   }
   if (p === '/api/stats/add' && M === 'POST') {
     if (limited('addm:' + u.uid, 20000)) return send(res, 429, { error: 'Слишком часто, подождите немного' });
@@ -1457,7 +1523,11 @@ async function handle(req, res) {
     const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
     const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).then(pi => (pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi)).catch(() => null)]);
     const adm = canModerate(u) ? { banned: banOn(admin.bans['a:' + acc]), streamer: admin.streamers[acc] || null, nsUntil: nsBlock(acc) } : null;
-    return send(res, 200, { acc, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
+    const lad = ladder(ourMatches()), lplace = lad.findIndex(x => x.acc === acc) + 1;
+    const favSet = ((admin.fav && admin.fav[acc]) || []).filter(Boolean);
+    const fav = favSet.length ? favSet : heroes.slice(0, 3).map(h => h.id);
+    const recs = recordsOf(list, acc);
+    return send(res, 200, { acc, isMe: !!u.acc && mainAcc(u.acc) === acc, fav, favAuto: !favSet.length, place: lplace, ladderN: lad.length, records: recs, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
     const A = String(url.searchParams.get('a') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
