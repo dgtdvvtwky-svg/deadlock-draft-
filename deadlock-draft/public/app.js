@@ -282,7 +282,7 @@ function renderHeader() {
   document.body.dataset.view = view;
   document.querySelectorAll('[data-nav]').forEach(a => { const on = a.dataset.nav === nv; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('hdr').innerHTML = (me.steam
-    ? `<span class="chipme">${avatar(me)}${esc(me.nick)}</span>${rankHTML(me.acc)}<button class="ghost small" data-a="logout">Выйти</button>`
+    ? `${me.acc ? `<a class="chipme" href="/p/${Number(me.acc)}" data-link title="Мой профиль">${avatar(me)}${esc(me.nick)}</a>` : `<span class="chipme">${avatar(me)}${esc(me.nick)}</span>`}${rankHTML(me.acc)}<button class="ghost small" data-a="logout">Выйти</button>`
     : `<input id="mynick" maxlength="24" placeholder="Ваш ник (гость)" aria-label="Ваш ник" value="${esc(me.nick)}"><a class="btn steam small" href="/auth/steam${back}">${STEAM_ICON}Войти через Steam</a>`);
   if (me.acc) loadStats(me.acc);
 }
@@ -299,21 +299,82 @@ const kdaOf = x => (x.d ? (x.k + x.a) / x.d : x.k + x.a).toFixed(1);
 const fmtK = n => (n >= 1000 ? (n / 1000).toFixed(n >= 10000 ? 0 : 1) + 'k' : String(n));
 const mvpB = r => (r === 1 ? '<span class="mvp m1">MVP</span>' : r === 2 ? '<span class="mvp m2">2 место</span>' : r === 3 ? '<span class="mvp m3">3 место</span>' : '');
 const TEAMN = ['Amber · Hidden King', 'Sapphire · Archmother'];
-const stTop = (title, back) => `<div class="top"><a href="${back || '/'}" class="btn ghost small" data-link>← ${back ? 'Назад' : 'Комнаты'}</a><h1 class="pt">${title}</h1><a class="btn ghost small" href="/stats" data-link>Все матчи</a></div>`;
+const stTop = (title, back) => `<div class="top"><a href="${back || '/'}" class="btn ghost small" data-link>← ${back ? 'Назад' : 'Комнаты'}</a><h1 class="pt">${title}</h1>${back ? '<a class="btn ghost small" href="/stats" data-link>Вся статистика</a>' : '<span></span>'}</div>`;
 
+/* ---------- статистика: вкладки Игроки / Герои / Матчи / Рекорды ---------- */
+let SV = null, stTab = 'p', stQ = '', stMin = false, stSort = '', stDir = -1, stFA = '', stFH = '';
+const STABS = [['p', 'Игроки'], ['h', 'Герои'], ['m', 'Матчи'], ['r', 'Рекорды']];
+const heroName = id => (HID[id] ? HID[id].name : 'Герой ' + id);
+const hlink = (id, cls = 'sm') => { const h = HID[id]; return h ? `<a class="hlk" href="/h/${Number(id)}" data-link title="${esc(h.name)}">${em(h, cls)}</a>` : ''; };
 async function statsView() {
+  const t = new URLSearchParams(location.search).get('t'); if (STABS.some(x => x[0] === t)) stTab = t;
   $('app').innerHTML = stTop('Статистика') + '<div id="sv"><div class="card"><p class="mu">Загружаем матчи…</p></div></div>';
   const j = await api('/api/stats'); if (view !== 'stats') return;
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
-  const N = j.names || {}, P = (j.players || []).filter(x => x.g > 0), M = j.matches || [];
-  const lb = P.slice(0, 50).map((x, i) => `<div class="lrow"><span class="lnum">${i + 1}</span>${plink(N, x.acc)}<span>${x.g} игр</span><span>${pct(x.w, x.g)}%</span><span>${x.mvp ? '<span class="mvp m1">MVP ×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">KDA ${kdaOf(x)}</span></div>`).join('');
-  const ms = M.map(m => `<a class="mrow" href="/m/${m.id}" data-link><span>${esc(dtx(m.start))}</span><span class="mu">${mins(m.dur)}</span><span class="tag ${m.win === 0 ? 'A' : 'B'}">Победа ${m.win === 0 ? 'Amber' : 'Sapphire'}</span><span class="mvpn">${m.mvp ? '<span class="mvp m1">MVP</span> ' + esc(nmOf(N, m.mvp)) : ''}</span></a>`).join('');
-  $('sv').innerHTML = `<div class="stgrid">
-    <div class="card"><h2>Лидеры</h2><span class="mu sm">Только наши кастомные игры: победы, MVP по версии Deadlock и KDA.</span>
-      ${lb ? `<div class="lhead"><span>#</span><span>Игрок</span><span>Игры</span><span>Победы</span><span>MVP</span><span>KDA</span></div>${lb}` : `<p class="mu">${j.ready ? 'Пока нет сыгранных матчей.' : 'Собираем историю из Deadlock API, обновите страницу через минуту.'}</p>`}</div>
-    <div class="card"><h2>Матчи</h2>${ms || '<p class="mu">Матчей пока нет.</p>'}
+  SV = j; paintStats();
+}
+function stPlayersRows() {
+  const N = SV.names || {}, q2 = stQ.trim().toLowerCase();
+  let P = (SV.players || []).filter(x => x.g > 0).map((x, i) => ({ ...x, place: i + 1 }));
+  if (stMin) P = P.filter(x => x.g >= 5);
+  if (q2) P = P.filter(x => nmOf(N, x.acc).toLowerCase().includes(q2));
+  const val = { g: x => x.g, w: x => x.g ? x.w / x.g : 0, kda: x => (x.k + x.a) / Math.max(1, x.d), mvp: x => x.mvp, dmg: x => x.g ? x.dmg / x.g : 0 }[stSort];
+  if (val) P.sort((a, b) => (val(b) - val(a)) * (stDir < 0 ? 1 : -1) || a.place - b.place);
+  if (!P.length) return `<p class="mu">${q2 || stMin ? 'Никого не нашли.' : SV.ready ? 'Пока нет сыгранных матчей.' : 'Собираем историю матчей, обновите страницу через минуту.'}</p>`;
+  return P.map(x => `<div class="lrow st"><span class="lnum">${x.place}</span>${plink(N, x.acc)}<span>${x.g}</span><span class="${pct(x.w, x.g) >= 50 ? 'okc' : 'bad'}">${pct(x.w, x.g)}%</span><span>${kdaOf(x)}</span><span>${x.mvp ? '<span class="mvp m1">×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">${fmtK(Math.round(x.dmg / Math.max(1, x.g)))}</span></div>`).join('');
+}
+function stMatchRow(m, N) {
+  const ic = a => a.map(h => hico(h)).join('');
+  return `<a class="mrow st" href="/m/${m.id}" data-link><span>${esc(dtx(m.start))}<span class="mu sm"> · ${mins(m.dur)}</span></span><span class="tag ${m.win === 0 ? 'A' : 'B'}">Победа ${m.win === 0 ? 'Amber' : 'Sapphire'}</span><span class="mhs"><span class="tops">${ic(m.h0 || [])}</span><span class="mu sm">vs</span><span class="tops">${ic(m.h1 || [])}</span></span><span class="mvpn">${m.mvp ? '<span class="mvp m1">MVP</span> ' + esc(nmOf(N, m.mvp)) : ''}</span></a>`;
+}
+const REC = [['k', 'Больше всего убийств', 'убийств'], ['a', 'Больше всего помощи', 'помощи'], ['dmg', 'Больше всего урона', 'урона'], ['nw', 'Больше всего душ', 'душ'], ['heal', 'Больше всего лечения', 'лечения'], ['kda', 'Лучший KDA за игру', 'KDA'], ['streak', 'Самая длинная серия побед', 'побед подряд'], ['dur', 'Самая долгая игра', '']];
+function recCards(R, N, mine) {
+  const cards = REC.filter(([k]) => R[k]).map(([k, l, u]) => { const r = R[k];
+    const v = k === 'dur' ? mins(r.v) : k === 'kda' ? r.v.toFixed(1) : ['dmg', 'nw', 'heal'].includes(k) ? fmtK(r.v) : r.v;
+    return `<div class="rec"><span class="lbl">${l}</span><b>${v}${u && k !== 'kda' ? ` <span class="mu sm">${u}</span>` : ''}</b><span class="recw">${r.hero ? hlink(r.hero, 'xs') : ''}${!mine && r.acc ? plink(N, r.acc) : ''}${r.id ? `<a class="mu sm" href="/m/${r.id}" data-link>${esc(agoS(r.start))}</a>` : ''}</span></div>`; }).join('');
+  return cards ? `<div class="recs">${cards}</div>` : '<p class="mu">Рекордов пока нет: нужны сыгранные матчи.</p>';
+}
+function paintStats() {
+  const j = SV, N = j.names || {};
+  const tabs = STABS.map(([k, l]) => `<button class="ptab${stTab === k ? ' on' : ''}" data-a="sttab" data-t="${k}">${l}</button>`).join('');
+  const sh = (k, l) => `<button class="lsort${stSort === k ? ' on' : ''}" data-a="stsort" data-k="${k}">${l}${stSort === k ? (stDir < 0 ? ' ↓' : ' ↑') : ''}</button>`;
+  let body = '';
+  if (stTab === 'p') body = `<div class="card"><h2>Игроки</h2><span class="mu sm">Только наши кастомные игры. Нажмите на заголовок столбца, чтобы отсортировать. Место считается по победам.</span>
+    <div class="stf"><input id="stq" placeholder="Найти игрока по нику" value="${esc(stQ)}" autocomplete="off"><label class="chk"><input type="checkbox" id="stmin" ${stMin ? 'checked' : ''}> от 5 игр</label></div>
+    <div class="lhead st"><span>#</span><span>Игрок</span>${sh('g', 'Игры')}${sh('w', 'Победы')}${sh('kda', 'KDA')}${sh('mvp', 'MVP')}${sh('dmg', 'Урон')}</div><div id="stbody">${stPlayersRows()}</div></div>`;
+  else if (stTab === 'h') {
+    const HS = j.heroes || [], played = new Set(HS.map(h => h.id)), total = (j.matches || []).length;
+    const cards = HS.map(h => { const hh = HID[h.id]; return `<a class="hcard" href="/h/${h.id}" data-link>${hh ? em(hh, 'hc') : ''}<b>${esc(heroName(h.id))}</b><span class="${pct(h.w, h.g) >= 50 ? 'okc' : 'bad'}">${pct(h.w, h.g)}% побед</span><span class="mu sm">${h.g} ${plural(h.g, 'игра', 'игры', 'игр')} · ${h.pl} ${plural(h.pl, 'игрок', 'игрока', 'игроков')}</span></a>`; }).join('');
+    const never = H.filter(h => h.heroId && !played.has(h.heroId)).map(h => `<a class="hlk" href="/h/${h.heroId}" data-link title="${esc(h.name)}">${em(h, 'xs')}</a>`).join('');
+    body = `<div class="card"><h2>Герои</h2><span class="mu sm">Сколько раз героя брали в наших кастомках${total ? ` (матчей: ${total})` : ''} и с каким винрейтом. Нажмите на героя, чтобы увидеть, кто лучше всех на нём играет.</span>
+      ${cards ? `<div class="hgridst">${cards}</div>` : '<p class="mu">Матчей пока нет.</p>'}${never ? `<h3 class="mu sm" style="margin-top:18px">Ещё ни разу не брали</h3><div class="tops wrap">${never}</div>` : ''}</div>`;
+  } else if (stTab === 'm') {
+    const P = (j.players || []).filter(x => x.g > 0), HS = j.heroes || [];
+    const M = (j.matches || []).filter(m => (!stFA || m.t0.includes(Number(stFA)) || m.t1.includes(Number(stFA))) && (!stFH || (m.h0 || []).includes(Number(stFH)) || (m.h1 || []).includes(Number(stFH))));
+    body = `<div class="card"><h2>Матчи</h2>
+      <div class="stf"><select id="stfa" aria-label="Игрок"><option value="">Все игроки</option>${P.map(x => `<option value="${x.acc}" ${String(x.acc) === stFA ? 'selected' : ''}>${esc(nmOf(N, x.acc))}</option>`).join('')}</select>
+      <select id="stfh" aria-label="Герой"><option value="">Все герои</option>${HS.map(h => `<option value="${h.id}" ${String(h.id) === stFH ? 'selected' : ''}>${esc(heroName(h.id))}</option>`).join('')}</select></div>
+      ${M.length ? M.map(m => stMatchRow(m, N)).join('') : `<p class="mu">${stFA || stFH ? 'Таких матчей нет.' : 'Матчей пока нет.'}</p>`}
       <div class="addm"><input id="addmid" inputmode="numeric" placeholder="Номер матча Deadlock"><button data-a="addmatch">Добавить</button></div>
-      <span class="mu sm">Игры находятся сами по истории игроков, вошедших через Steam. Если матча нет, добавьте его по номеру.</span></div></div>`;
+      <span class="mu sm">Игры находятся сами по истории игроков, вошедших через Steam. Если матча нет, добавьте его по номеру.</span></div>`;
+  } else body = `<div class="card"><h2>Рекорды</h2><span class="mu sm">Лучшие результаты за одну игру во всех наших кастомках.</span>${recCards(j.records || {}, N, false)}</div>`;
+  $('sv').innerHTML = `<div class="ptabs">${tabs}</div>${body}`;
+}
+
+/* ---------- страница героя ---------- */
+async function heroView(id) {
+  id = Number(id); const h = HID[id];
+  $('app').innerHTML = stTop('Герой', '/stats?t=h') + '<div id="sv"><div class="card"><p class="mu">Загружаем героя…</p></div></div>';
+  const j = await api('/api/stats/hero/' + id); if (view !== 'stats') return;
+  if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
+  const N = j.names || {}, x = j.hero, g = x.g;
+  const t = (l, v, sub, cls = '') => `<div class="stile"><span class="lbl">${l}</span><b class="${cls}">${v}</b>${sub ? `<span class="mu sm">${sub}</span>` : ''}</div>`;
+  const head = `<section class="card hhead">${h ? em(h, 'hbig') : ''}<div><h1>${esc(heroName(id))}</h1><span class="mu">${g ? `В наших кастомках: ${j.rank}-й по популярности из ${j.heroes}` : 'В наших кастомках его ещё не брали'}</span></div>
+    <div class="stiles">${t('Игры', g, j.total ? Math.round(g / j.total * 100) + '% матчей' : '')}${t('Винрейт', g ? pct(x.w, g) + '%' : '—', g ? `${x.w}П – ${g - x.w}П` : '', g ? (pct(x.w, g) >= 50 ? 'okc' : 'bad') : '')}${t('KDA', g ? kdaOf(x) : '—', g ? `${(x.k / g).toFixed(1)} / ${(x.d / g).toFixed(1)} / ${(x.a / g).toFixed(1)}` : '')}${t('Урон за игру', g ? fmtK(Math.round(x.dmg / g)) : '—', g ? fmtK(Math.round(x.nw / g)) + ' душ' : '')}</div></section>`;
+  const best = (j.best || []).map((r, i) => `<div class="lrow hb"><span class="lnum">${i + 1}</span>${plink(N, r.acc)}<span>${r.g}</span><span class="${pct(r.w, r.g) >= 50 ? 'okc' : 'bad'}">${pct(r.w, r.g)}%</span><span>${kdaOf(r)}</span><span class="mu">${fmtK(Math.round(r.dmg / r.g))}</span></div>`).join('');
+  const games = (j.games || []).map(m => { const w = m.who || {}, won = w.team === m.win; return `<a class="gm hg ${won ? 'w' : 'l'}" href="/m/${m.id}" data-link><span class="gr"><b>${won ? 'Победа' : 'Поражение'}</b><span class="mu sm">${esc(nmOf(N, w.acc))}</span></span><span class="gk"><span><b>${w.k}</b> / <span class="bad">${w.d}</span> / ${w.a}</span><span class="mu sm">KDA ${kdaOf(w)}</span></span><span class="gs"><b>${fmtK(w.dmg || 0)}</b><span class="mu sm">урона</span></span><span class="gt"><span>${mins(m.dur)}</span><span class="mu sm">${esc(agoS(m.start))}</span></span></a>`; }).join('');
+  $('sv').innerHTML = `${head}<div class="stgrid"><div class="card"><h2>Кто лучше всех на нём играет</h2>${best ? `<div class="lhead hb"><span>#</span><span>Игрок</span><span>Игры</span><span>Победы</span><span>KDA</span><span>Урон</span></div>${best}` : '<p class="mu">Пока никто.</p>'}</div>
+    <div class="card"><h2>Последние игры на герое</h2>${games ? `<div class="gml">${games}</div>` : '<p class="mu">Игр пока нет.</p>'}</div></div>`;
 }
 
 async function matchView(id) {
@@ -335,7 +396,7 @@ async function matchView(id) {
 }
 
 /* ---------- профиль игрока в стиле StatLocker: вместо рейтинга — наши кастомки ---------- */
-let PV = null, pvTab = 'm';
+let PV = null, pvTab = 'm', favEdit = false;
 const agoS = t => ago(t * 1000);
 const placeB = r => (r === 1 ? '<span class="plc p1">MVP</span>' : r > 0 ? `<span class="plc${r <= 3 ? ' p3' : ''}">${r}-е место</span>` : '');
 async function playerView(acc) {
@@ -344,7 +405,7 @@ async function playerView(acc) {
   const j = await api('/api/stats/player/' + acc); if (view !== 'stats') return;
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
   if (j.acc && j.acc !== acc) history.replaceState(null, '', '/p/' + j.acc); // твинк: показываем основной профиль
-  PV = j; pvTab = 'm'; paintProfile();
+  PV = j; pvTab = 'm'; favEdit = false; paintProfile();
 }
 function paintProfile() {
   const j = PV, acc = j.acc, N = j.names || {}, T = j.total || {}, P = j.profile || {}, g = T.g || 0;
@@ -370,6 +431,8 @@ function paintProfile() {
     <div class="tiles">${tile('Винрейт', g ? pct(T.w, g) + '%' : '—', g ? `${T.w}П – ${g - T.w}П` : 'игр пока нет', g && pct(T.w, g) >= 50 ? 'okc' : g ? 'bad' : '')}
     ${tile('KDA', g ? kdaOf(T) : '—', g ? `${(T.k / g).toFixed(1)} / ${(T.d / g).toFixed(1)} / ${(T.a / g).toFixed(1)}` : '')}
     ${tile('Игры', g, T.dur ? Math.round(T.dur / 3600) + ' ч в игре' : '')}
+    ${tile('Место в таблице', j.place ? '#' + j.place : '—', j.place ? 'из ' + j.ladderN + ' по победам' : 'нет игр')}
+    ${tile('Серия побед', (j.records && j.records.now) || 0, j.records && j.records.streak ? 'лучшая: ' + j.records.streak.v : 'подряд сейчас')}
     ${tile('MVP', T.mvp || 0, g ? `в топ-3: ${T.top3 || 0}` : '')}
     ${tile('Души за игру', g ? fmtK(Math.round(T.nw / g)) : '—', g && T.dur ? Math.round(T.nw / (T.dur / 60)) + ' в минуту' : '')}
     ${tile('Урон за игру', g ? fmtK(Math.round(T.dmg / g)) : '—', g && T.dur ? Math.round(T.dmg / (T.dur / 60)) + ' в минуту' : '')}</div></div>`;
@@ -384,11 +447,22 @@ function paintProfile() {
       <span class="gp">${placeB(m.mvp)}</span><span class="gt"><span>${mins(x.dur)}</span><span class="mu sm">${esc(agoS(x.start))}</span></span></a>`; }).join('');
   const rv = (j.rivals || []).map(r => `<div class="rvrow">${plink(N, r.b)}<span>${r.g} игр</span><span>победы ${r.aw}:${r.bw}</span><span>убийства ${r.ak}:${r.bk}</span></div>`).join('');
   const mt = (j.mates || []).map(m => `<div class="rvrow">${plink(N, m.acc)}<span>${m.g} игр вместе</span><span>${pct(m.w, m.g)}% побед</span></div>`).join('');
-  const tabs = [['m', 'Матчи'], ['h', 'Герои'], ['p', 'Игроки']].map(([k, l]) => `<button class="ptab${pvTab === k ? ' on' : ''}" data-a="ptab" data-t="${k}">${l}</button>`).join('');
-  const body = pvTab === 'h' ? `<div class="card"><h2>Пул героев в кастомках</h2>${heroes}</div>`
+  const tabs = [['m', 'Матчи'], ['h', 'Герои'], ['p', 'Игроки'], ['r', 'Рекорды']].map(([k, l]) => `<button class="ptab${pvTab === k ? ' on' : ''}" data-a="ptab" data-t="${k}">${l}</button>`).join('');
+  const body = pvTab === 'r' ? `<div class="card"><h2>Личные рекорды</h2><span class="mu sm">Лучшие результаты этого игрока за одну игру в наших кастомках.</span>${recCards(j.records || {}, N, true)}</div>`
+    : pvTab === 'h' ? `<div class="card"><h2>Пул героев в кастомках</h2>${heroes}</div>`
     : pvTab === 'p' ? `<div class="stgrid"><div class="card"><h2>Противостояния</h2><span class="mu sm">Игры в разных командах. Счёт: этот игрок против соперника.</span>${rv || '<p class="mu">Пока нет.</p>'}</div><div class="card"><h2>Чаще всего в команде с</h2>${mt || '<p class="mu">Пока нет.</p>'}</div></div>`
     : `<div class="card"><h2>Последние кастомки</h2>${matches ? `<div class="gml">${matches}</div>` : `<p class="mu">${j.ready ? 'Игр пока нет.' : 'Собираем историю, обновите страницу через минуту.'}</p>`}</div>`;
-  $('sv').innerHTML = `${head}<div class="ptabs">${tabs}</div><div class="pgrid"><div class="pmainc">${body}</div><aside>${over}</aside></div>`;
+  const HSm = {}; for (const h of (j.heroes || [])) HSm[h.id] = h;
+  const favC = (j.fav || []).map(id => { const hh = HID[id], s2 = HSm[id]; if (!hh) return '';
+    return `<a class="favc" href="/h/${id}" data-link>${em(hh, 'fc')}<span class="favb"><b>${esc(hh.name)}</b>${s2 ? `<span><span class="${pct(s2.w, s2.g) >= 50 ? 'okc' : 'bad'}">${pct(s2.w, s2.g)}%</span> · ${s2.g} ${plural(s2.g, 'игра', 'игры', 'игр')}</span><span class="mu sm">KDA ${kdaOf(s2)} · ${fmtK(Math.round(s2.dmg / s2.g))} урона</span>` : '<span class="mu sm">в кастомках ещё не играл</span>'}</span></a>`; }).join('');
+  const favOpts = sel1 => '<option value="">— нет —</option>' + H.filter(h => h.heroId).slice().sort((a, b) => a.name.localeCompare(b.name)).map(h => `<option value="${h.heroId}" ${Number(sel1) === h.heroId ? 'selected' : ''}>${esc(h.name)}</option>`).join('');
+  const fav = favEdit ? `<section class="card favs"><h2>Любимые герои</h2><span class="mu sm">Выберите до трёх героев для своей витрины.</span>
+      <div class="favsel">${[0, 1, 2].map(i => `<select id="fav${i}" aria-label="Герой ${i + 1}">${favOpts((j.favAuto ? [] : j.fav)[i])}</select>`).join('')}</div>
+      <div class="btns"><button class="pri small" data-a="favsave">Сохранить</button><button class="ghost small" data-a="favcancel">Отмена</button></div></section>`
+    : `<section class="card favs"><div class="favh"><h2>Любимые герои</h2>${j.isMe ? `<button class="ghost small" data-a="favedit">${j.favAuto ? 'Выбрать своих' : 'Изменить'}</button>` : ''}</div>
+      ${favC ? `<div class="favg">${favC}</div>` : `<p class="mu">${j.isMe ? 'Выберите трёх любимых героев, их увидят все, кто откроет ваш профиль.' : 'Игрок ещё не выбрал любимых героев.'}</p>`}
+      ${j.favAuto && favC ? '<span class="mu xs">Пока игрок не выбрал сам, здесь самые сыгранные герои в кастомках.</span>' : ''}</section>`;
+  $('sv').innerHTML = `${head}${fav}<div class="ptabs">${tabs}</div><div class="pgrid"><div class="pmainc">${body}</div><aside>${over}</aside></div>`;
 }
 
 /* ---------- админ-панель ---------- */
@@ -541,11 +615,12 @@ function route() {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(location.pathname);
   if (es) { es.close(); es = null; }
   clearInterval(listT); room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
-  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname);
+  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname);
   if (m) { view = 'room'; code = m[1].toUpperCase(); shell(); connect(); }
   else if (/^\/stats\/?$/.test(location.pathname)) { view = 'stats'; code = null; statsView(); }
   else if (mm) { view = 'stats'; code = null; matchView(mm[1]); }
   else if (pp) { view = 'stats'; code = null; playerView(pp[1]); }
+  else if (hh) { view = 'stats'; code = null; heroView(hh[1]); }
   else if (/^\/admin\/?$/.test(location.pathname)) { view = 'admin'; code = null; adminView(); }
   else { view = 'home'; code = null; homeView(); loadList(); listT = setInterval(loadList, 8000); }
   renderHeader();
@@ -1221,7 +1296,7 @@ async function needNick() {
 document.addEventListener('click', async e => {
   const link = e.target.closest('a[data-link]');
   if (link && !e.ctrlKey && !e.metaKey && link.origin === location.origin) { e.preventDefault(); go(link.pathname); return; }
-  const tile = e.target.closest('.tile');
+  const tile = e.target.closest('.tile[data-h]');
   if (tile && !tile.disabled) {
     if (!canAct()) { toast('Сейчас не ваш ход'); return; }
     sel = tile.dataset.h;
@@ -1283,6 +1358,15 @@ document.addEventListener('click', async e => {
   else if (a === 'adheroon') { const j = await adminAct('/api/admin/hero', { id: b.dataset.id, off: false }); if (j) { toast('Герой снова доступен'); loadFlags(); } }
   else if (a === 'adhostonly') { const j = await adminAct('/api/admin/hosts', { only: b.dataset.on === '1' }); if (j) { toast(b.dataset.on === '1' ? 'Теперь запись открывают только хосты' : 'Запись снова может открыть любой'); loadFlags(); } }
   else if (a === 'adhost') { const j = await adminAct('/api/admin/hosts', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', on: b.dataset.on === '1' }); if (j) { toast(b.dataset.on === '1' ? 'Право хоста выдано' : 'Право хоста снято'); loadFlags(); } }
+  else if (a === 'sttab') { stTab = b.dataset.t; history.replaceState(null, '', '/stats' + (stTab === 'p' ? '' : '?t=' + stTab)); paintStats(); }
+  else if (a === 'stsort') { const k = b.dataset.k; if (stSort === k) { if (stDir < 0) stDir = 1; else { stSort = ''; stDir = -1; } } else { stSort = k; stDir = -1; } paintStats(); }
+  else if (a === 'favedit') { favEdit = true; paintProfile(); }
+  else if (a === 'favcancel') { favEdit = false; paintProfile(); }
+  else if (a === 'favsave') {
+    const ids = [0, 1, 2].map(i => Number(($('fav' + i) || {}).value) || 0).filter(Boolean);
+    const j = await api('/api/me/fav', { heroes: ids }); if (j.error) { toast(j.error); return; }
+    PV.fav = j.fav.length ? j.fav : (PV.heroes || []).slice(0, 3).map(h => h.id); PV.favAuto = !j.fav.length; favEdit = false; paintProfile(); toast('Витрина сохранена');
+  }
   else if (a === 'pause') { const on = b.dataset.on === '1'; act({ type: 'pause', on }).then(j => { if (j && !j.error) toast(on ? 'Драфт на паузе: таймер стоит' : 'Драфт продолжается'); }); }
   else if (a === 'remind') remindToggle();
   else if (a === 'nsreset') { const j = await adminAct('/api/admin/noshow', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '' }); if (j) { toast('Неявки сброшены'); if (view === 'admin' && AD) paintAdmin(); if (view === 'stats' && PV) { PV.noshow = 0; if (PV.admin) PV.admin.nsUntil = 0; paintProfile(); } } }
@@ -1358,7 +1442,7 @@ document.addEventListener('click', async e => {
   else if (a === 'mclose') $('modal').hidden = true;
 });
 document.addEventListener('dblclick', e => { const tile = e.target.closest('.tile'); if (tile && !tile.disabled && canAct()) { sel = tile.dataset.h; lock(sel); } });
-document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } if (e.target.id === 'adq' && AD) { adQ = e.target.value; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } if (e.target.id === 'stq' && SV) { stQ = e.target.value; const sb = $('stbody'); if (sb) sb.innerHTML = stPlayersRows(); } if (e.target.id === 'adq' && AD) { adQ = e.target.value; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); } });
 document.addEventListener('change', e => {
   if (e.target && (e.target.id === 'preg' || e.target.id === 'pdon')) { const s2 = $('createb') && $('createb').querySelector('span'); if (s2) s2.textContent = $('preg').checked && $('pdon').checked ? 'Открыть регистрацию' : 'Создать комнату'; }
   const el = e.target, id = el.id;
@@ -1369,6 +1453,9 @@ document.addEventListener('change', e => {
   else if (id === 'lcode') act({ type: 'lobby', code: el.value });
   else if (id === 'lreg') act({ type: 'lobby', region: el.value });
   else if (id === 'lnote') act({ type: 'lobby', note: el.value });
+  else if (id === 'stmin') { stMin = el.checked; $('stbody').innerHTML = stPlayersRows(); }
+  else if (id === 'stfa') { stFA = el.value; paintStats(); }
+  else if (id === 'stfh') { stFH = el.value; paintStats(); }
   else if (id === 'pnote') act({ type: 'pnote', note: el.value }).then(j => { if (j && !j.error) toast(el.value.trim() ? 'Пожелание сохранено' : 'Пожелание убрано'); });
 });
 document.addEventListener('focusout', () => { setTimeout(() => { if (pending) render(); }, 0); });
