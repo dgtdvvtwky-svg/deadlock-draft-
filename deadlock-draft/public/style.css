@@ -594,3 +594,39 @@ button.danger:hover{background:rgba(210,70,63,.26)}
 .vn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.vc{font-size:12px;color:var(--mu);white-space:nowrap}
 .pmv{display:inline-block;margin:8px 8px 0 0;padding:3px 10px;border-radius:999px;font-size:13px;background:rgba(214,178,116,.14);color:var(--gold-2)}
 @media(max-width:640px){.vote .vgrid{grid-template-columns:1fr}}
+/* ник в шапке ведёт в профиль */
+a.chipme{color:inherit;text-decoration:none;border-radius:999px;transition:background .15s}a.chipme:hover{background:rgba(255,255,255,.06)}
+/* статистика по вкладкам */
+.stf{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:14px 0 6px}.stf input:not([type]),.stf select{flex:1 1 200px;min-width:0}
+.lhead.st,.lrow.st{grid-template-columns:30px minmax(0,1fr) 52px 66px 50px 56px 60px}
+.lsort{background:none;box-shadow:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--mu);cursor:pointer;text-align:left}.lsort:hover,.lsort.on{color:var(--accent-h)}
+.mrow.st{grid-template-columns:minmax(0,1fr) auto minmax(0,1.4fr) minmax(0,1fr)}
+.mhs{display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden}.tops.wrap{flex-wrap:wrap;gap:6px}
+.hlk{display:inline-flex;text-decoration:none}
+.hgridst{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:12px;margin-top:14px}
+.hcard{display:grid;gap:3px;padding:10px;border-radius:14px;background:rgba(255,255,255,.03);color:inherit;text-decoration:none;transition:background .15s,box-shadow .15s}
+.hcard:hover{background:rgba(255,255,255,.06);box-shadow:0 0 0 1px rgba(217,178,106,.35)}
+.em.hc{width:100%;height:auto;aspect-ratio:1;font-size:26px;margin-bottom:4px}
+/* страница героя */
+.hhead{display:grid;grid-template-columns:auto minmax(0,1fr);gap:16px 22px;align-items:center;margin-bottom:16px}.hhead h1{margin:0 0 4px}
+.em.hbig{width:96px;height:96px;font-size:34px;border-radius:18px}
+.stiles{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.stile{display:grid;gap:2px;padding:12px 14px;border-radius:14px;background:rgba(255,255,255,.04)}.stile b{font:600 22px var(--serif)}
+.lhead.hb,.lrow.hb{grid-template-columns:30px minmax(0,1fr) 46px 62px 48px 56px}
+/* рекорды */
+.recs{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin-top:14px}
+.rec{display:grid;gap:4px;padding:14px;border-radius:14px;background:rgba(255,255,255,.04)}.rec b{font:600 24px var(--serif);color:var(--accent-h)}
+.recw{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+/* витрина любимых героев */
+.favs{margin-bottom:16px}.favh{display:flex;align-items:center;justify-content:space-between;gap:10px}.favh h2{margin:0}
+.favg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:14px 0 6px}
+.favc{position:relative;display:block;border-radius:16px;overflow:hidden;color:inherit;text-decoration:none;background:rgba(255,255,255,.03);box-shadow:0 0 0 1px rgba(217,178,106,.18);transition:box-shadow .15s,transform .15s}
+.favc:hover{box-shadow:0 0 0 1px rgba(217,178,106,.6),0 10px 28px rgba(0,0,0,.35);transform:translateY(-2px)}
+.em.fc{width:100%;height:auto;aspect-ratio:16/10;max-height:210px;border-radius:0;font-size:40px}.em.fc img{object-position:50% 20%}
+.favb{position:absolute;left:0;right:0;bottom:0;display:grid;gap:2px;padding:28px 12px 10px;background:linear-gradient(transparent,rgba(10,14,13,.92) 45%)}.favb b{font:600 18px var(--serif)}
+.favsel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
+@media(max-width:760px){.stiles{grid-template-columns:1fr 1fr}.lhead.st,.lrow.st{grid-template-columns:24px minmax(0,1fr) 38px 46px 38px}.lhead.st>:nth-child(n+6),.lrow.st>:nth-child(n+6){display:none}
+.mrow.st{grid-template-columns:minmax(0,1fr) auto}.mrow.st .mhs{grid-column:1/-1}.mrow.st .mvpn{grid-column:1/-1}
+.favg{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.favb{padding:20px 8px 8px}.favb b{font-size:14px}.favb>span:last-child{display:none}.favsel{grid-template-columns:1fr}
+.lhead.hb,.lrow.hb{grid-template-columns:24px minmax(0,1fr) 36px 48px 40px}.lhead.hb>:nth-child(6),.lrow.hb>:nth-child(6){display:none}.em.hbig{width:72px;height:72px}}
+.gm.hg{grid-template-columns:minmax(0,1fr) auto auto auto}
