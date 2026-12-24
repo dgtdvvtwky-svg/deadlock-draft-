@@ -223,13 +223,13 @@ async function cardBlob() {
   const bg = await loadImg('/art/city-1920.webp');
   if (bg) { x.globalAlpha = 0.38; x.drawImage(bg, 0, (bg.height - bg.width * HH / W) / 2, bg.width, bg.width * HH / W, 0, 0, W, HH); x.globalAlpha = 1; }
   const g = x.createLinearGradient(0, 0, 0, HH); g.addColorStop(0, 'rgba(14,21,19,.55)'); g.addColorStop(1, 'rgba(14,19,17,.92)'); x.fillStyle = g; x.fillRect(0, 0, W, HH);
-  x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '600 44px "Playfair Display", Georgia, serif'; x.fillText('QissMe Customs', W / 2, 70);
-  x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
+  x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '400 52px Forum, Georgia, serif'; x.fillText('QissMe Customs', W / 2, 70);
+  x.fillStyle = '#A9AA99'; x.font = '500 16.5px Jost, system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
   const heroImgs = {};
   await Promise.all(A.filter(a => a.h).map(async a => { heroImgs[a.h] = await loadImg(prox(HM[a.h].img)); }));
   const col = (t, X) => {
     const tcol = t === 'A' ? '#EE9A3A' : '#7DA2F2', P = A.filter(a => a.t === t && a.s === 'p' && a.h), Bn = A.filter(a => a.t === t && a.s === 'b' && a.h);
-    x.textAlign = 'left'; x.fillStyle = tcol; x.font = '600 30px "Playfair Display", Georgia, serif'; x.fillText(fit(x, tname(t), 500), X, 160);
+    x.textAlign = 'left'; x.fillStyle = tcol; x.font = '400 36px Forum, Georgia, serif'; x.fillText(fit(x, tname(t), 500), X, 160);
     P.slice(0, 7).forEach((a, i) => {
       const Y = 180 + i * 62, h = HM[a.h], s = L.slots && L.slots[t + i];
       x.fillStyle = 'rgba(255,255,255,.05)'; rrect(x, X, Y, 500, 54, 12); x.fill();
@@ -237,16 +237,16 @@ async function cardBlob() {
       x.save(); rrect(x, X + 6, Y + 5, 44, 44, 9); x.clip(); x.fillStyle = '#26302c'; x.fillRect(X + 6, Y + 5, 44, 44);
       if (im) { const sw = Math.min(im.width, im.height); x.drawImage(im, (im.width - sw) / 2, 0, sw, sw, X + 6, Y + 5, 44, 44); }
       x.restore();
-      x.fillStyle = '#EDE6D6'; x.font = '600 20px Inter, system-ui, sans-serif'; x.fillText(fit(x, h.name, 220), X + 64, Y + 34);
-      x.fillStyle = '#A9AA99'; x.font = '500 17px Inter, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(fit(x, s && s.nick ? s.nick : '', 200), X + 488, Y + 34); x.textAlign = 'left';
+      x.fillStyle = '#EDE6D6'; x.font = '600 22px Jost, system-ui, sans-serif'; x.fillText(fit(x, h.name, 220), X + 64, Y + 34);
+      x.fillStyle = '#A9AA99'; x.font = '500 18.5px Jost, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(fit(x, s && s.nick ? s.nick : '', 200), X + 488, Y + 34); x.textAlign = 'left';
     });
-    x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif';
+    x.fillStyle = '#A9AA99'; x.font = '500 16.5px Jost, system-ui, sans-serif';
     x.fillText(fit(x, 'Баны: ' + (Bn.length ? Bn.map(a => HM[a.h].name).join(', ') : 'нет'), 500), X, 180 + Math.max(P.length, 1) * 62 + 24);
   };
   col('A', 70); col('B', 630);
   x.fillStyle = '#D9B26A'; x.beginPath(); x.arc(W / 2, 360, 22, 0, Math.PI * 2); x.fill();
-  x.fillStyle = '#21180A'; x.font = '700 16px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
-  x.fillStyle = '#7f8174'; x.font = '500 14px Inter, system-ui, sans-serif'; x.fillText('deadlock-draft.onrender.com', W / 2, HH - 24);
+  x.fillStyle = '#21180A'; x.font = '700 17.5px Jost, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
+  x.fillStyle = '#7f8174'; x.font = '500 15.5px Jost, system-ui, sans-serif'; x.fillText('deadlock-draft.onrender.com', W / 2, HH - 10);
   return new Promise(r => c.toBlob(b => r(b), 'image/png'));
 }
 async function shareCard(btn) {
@@ -1250,7 +1250,7 @@ function stepsHTML() {
   else if (S === 'pdraft') h = canPick() ? 'Ваш ход: выберите игрока в свою команду.' : 'Капитаны по очереди выбирают игроков.';
   else if (S === 'wait') h = host ? 'Нажмите «Начать драфт», когда все готовы.' : 'Скоро начнётся драфт героев.';
   else if (S === 'draft') h = room.paused ? 'Драфт на паузе.' : canAct() ? 'Ваш ход: выберите героя и подтвердите.' : 'Идёт драфт героев.';
-  else if (S === 'done') h = 'Нажмите «Это я» у своего героя и заходите в лобби по коду.';
+  else if (S === 'done') h = 'Нажмите «Это я» у своего героя и заходите по коду.';
   return `<nav class="stepsb" aria-label="Этапы комнаты"><ol>${L.map((x, i) => `<li class="${i < ci ? 'past' : i === ci ? 'now' : ''}"${i === ci ? ' aria-current="step"' : ''}><span>${i + 1}</span>${x[1]}</li>`).join('')}</ol><p class="stepsh${/^Ваш ход|Подтвердите/.test(h) ? ' me' : ''}">${h}</p></nav>`;
 }
 /* мини-карточка игрока по нажатию на ник в комнате */
