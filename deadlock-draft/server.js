@@ -431,7 +431,7 @@ function pub(R) {
   const pool = Object.values(R.d.pool || {}).map(p => ({ ...withNick(p), online: online.has(p.uid), reserve: rs.has(p.uid) }));
   const party = R.d.party ? { at: R.d.party.at, match: R.d.party.match || 0 } : null;
   const cap = { A: withNick(R.d.cap.A), B: withNick(R.d.cap.B) };
-  return { ...R.d, cap, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, party, pool, viewers: viewers(R), serverNow: Date.now() };
+  return { ...R.d, tg: !!R.d.tg, cap, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, party, pool, viewers: viewers(R), serverNow: Date.now() };
 }
 function broadcast(R, event = 'state') {
   R.d.updatedAt = Date.now();
@@ -780,17 +780,18 @@ function act(R, u, b) {
   }
 }
 
-// Открытая регистрация живёт 3 суток, даже если все закрыли страницу; пока она есть, сервер не засыпает
+// Открытая запись живёт 3 суток или до начала игры (плюс 6 часов), даже если все закрыли страницу; пока она есть, сервер не засыпает
 const REG_TTL = 72 * 3600e3;
-const regAlive = d => d.status === 'reg' && Date.now() - (d.createdAt || 0) < REG_TTL;
+const regAlive = d => d.status === 'reg' && (Date.now() - (d.createdAt || 0) < REG_TTL || Date.now() < (d.startAt || 0) + 6 * 3600e3);
+const REG_AHEAD = 28 * 864e5; // запись можно открыть не больше чем на 28 дней вперёд
 /* ---------- Админ: баны и стримеры ----------
    Хранится в DATA_DIR/admin.json и копией в браузере админа (на бесплатном Render диск стирается при перезапуске):
    когда админ открывает сайт, более свежая копия восстанавливается на сервер. */
 const ADMIN_ACCS = new Set(String(process.env.ADMIN_ACCS || '772166504').split(',').map(Number).filter(Boolean)); // серьезка
 const ADMIN_FILE = path.join(DATA_DIR, 'admin.json');
 const BOOT = Date.now(); // время запуска сервера: по нему браузер владельца понимает, что был перезапуск
-let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: false, hosts: {}, mvpv: {}, fav: {} };
-try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: false, hosts: {}, mvpv: {}, fav: {}, ...a }; } catch (e) { /* пусто */ }
+let admin = { v: 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hosts: {}, mvpv: {}, fav: {} };
+try { const a = JSON.parse(fs.readFileSync(ADMIN_FILE, 'utf8')); if (a && a.bans && a.streamers) admin = { nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hosts: {}, mvpv: {}, fav: {}, ...a }; } catch (e) { /* пусто */ }
 const isAdmin = u => !!(u && u.acc && ADMIN_ACCS.has(Number(u.acc))); // владелец сайта
 // Выданные владельцем админы: ники, баны и статус стримера через админ-панель
 const isMod = u => !!(u && u.acc && admin.mods && admin.mods[Number(u.acc)]);
@@ -822,7 +823,7 @@ function saveAdmin() {
   fs.writeFile(ADMIN_FILE + '.tmp', JSON.stringify(admin), e => { if (!e) fs.rename(ADMIN_FILE + '.tmp', ADMIN_FILE, () => {}); });
 }
 function cleanAdmin(a) {
-  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hostsOnly: !!(a && a.hostsOnly), hosts: {}, mvpv: {}, fav: {} };
+  const o = { v: Number(a && a.v) || 0, bans: {}, streamers: {}, nicks: {}, mods: {}, log: [], ann: null, noshow: {}, heroOff: [], hosts: {}, mvpv: {}, fav: {} };
   for (const [k, x] of Object.entries((a && a.fav) || {}).slice(0, 5000)) if (/^\d{1,10}$/.test(k) && Array.isArray(x)) o.fav[k] = x.map(Number).filter(n => n > 0 && n < 1000).slice(0, 3);
   if (a && Array.isArray(a.heroOff)) o.heroOff = a.heroOff.map(x => clean(x, 40)).filter(Boolean).slice(0, 80);
   for (const [k, x] of Object.entries((a && a.hosts) || {}).slice(0, 500)) if (/^\d{1,10}$/.test(k) && x) o.hosts[k] = { nick: clean(x.nick, 40), at: Number(x.at) || 0 };
@@ -849,9 +850,17 @@ function kickBanned(key) {
     if (ch) broadcast(R);
   }
 }
-const flagsPub = () => { const an = annOn(); return { streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])), ann: an ? { text: an.text, url: an.url, at: an.at } : null, heroOff: admin.heroOff || [], hostsOnly: !!admin.hostsOnly, hosts: Object.keys(admin.hosts || {}).map(Number) }; };
+const flagsPub = u => { const an = annOn(); return { streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])), ann: an ? { text: an.text, url: an.url, at: an.at } : null, heroOff: admin.heroOff || [], hosts: Object.keys(admin.hosts || {}).map(Number), canHost: canHostReg(u), tg: canHostReg(u) && tgOn(), reg: regNext(u), now: Date.now() }; };
+// Ближайшая запись для полосы вверху сайта: сначала та, что раньше начнётся
+const regPub = (d, u) => { const id = (u && u.uid) || '', mv = d.movedTo && d.movedTo[id], p = d.pool[id]; return { code: mv || d.code, status: d.status, startAt: d.startAt || 0, createdAt: d.createdAt, n: Object.keys(d.pool).length, size: d.mainSize || 12, mine: !!(p || mv), ready: !!(p && p.ready) }; };
+function regNext(u) {
+  const L = [...rooms.values()].map(R => R.d).filter(d => d.reg && !d.parent && (d.status === 'reg' || d.status === 'gather'));
+  const d = L.filter(x => x.startAt > Date.now() - 2 * 3600e3).sort((a, b) => a.startAt - b.startAt)[0] || L.filter(x => x.status === 'reg' && !x.startAt).sort((a, b) => b.createdAt - a.createdAt)[0];
+  return d ? regPub(d, u) : null;
+}
 const heroOn = h => !(admin.heroOff || []).includes(h);
-const canHostReg = u => !admin.hostsOnly || canModerate(u) || !!(u && u.acc && admin.hosts && admin.hosts[u.acc]);
+// Запись на кастомку открывают только хосты и админы, остальным доступен быстрый драфт
+const canHostReg = u => canModerate(u) || !!(u && u.acc && admin.hosts && admin.hosts[u.acc]);
 // Люди, которых админ видел на сайте: из всех комнат
 function knownPeople() {
   const m = new Map();
@@ -1017,6 +1026,55 @@ setInterval(() => {
 }, 10 * 60e3).unref();
 setInterval(() => { for (const [k, t] of nonces) if (Date.now() - t > 3600e3) nonces.delete(k); }, 10 * 60e3).unref();
 
+/* ---------- Telegram: карточка о новой записи ----------
+   Ключи задаются в настройках Render: TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID (@канал или числовой id). В репозиторий их не класть.
+   Пост один на запись: дальше сервер правит в нём счётчик, а когда запись закрыта или отменена, пишет об этом и убирает кнопку. */
+const { gameCard } = require('./card.js');
+const TG = { token: String(process.env.TELEGRAM_BOT_TOKEN || '').trim(), chat: String(process.env.TELEGRAM_CHAT_ID || '').trim(), api: (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '') };
+const SITE = String(process.env.RENDER_EXTERNAL_URL || process.env.BASE_URL || 'https://deadlock-draft.onrender.com').replace(/\/$/, '');
+function tgOn() { return !!(TG.token && TG.chat); }
+async function tg(method, body, photo) {
+  const o = { method: 'POST', signal: AbortSignal.timeout(15e3) };
+  if (photo) { o.body = new FormData(); for (const [k, v] of Object.entries(body)) o.body.append(k, typeof v === 'string' ? v : JSON.stringify(v)); o.body.append('photo', new Blob([photo], { type: 'image/png' }), 'kastomka.png'); }
+  else { o.headers = { 'Content-Type': 'application/json' }; o.body = JSON.stringify(body); }
+  let j;
+  try { j = await (await fetch(`${TG.api}/bot${TG.token}/${method}`, o)).json(); } catch (e) { throw new Error('Telegram не отвечает'); }
+  if (j && j.ok) return j.result;
+  const d = String((j && j.description) || '');
+  throw new Error(/unauthorized|not found$/i.test(d) && !/chat|message/i.test(d) ? 'неверный TELEGRAM_BOT_TOKEN' : /chat not found/i.test(d) ? 'канал не найден, проверьте TELEGRAM_CHAT_ID и добавьте туда бота' : /not enough rights|not a member|administrator rights|kicked|forbidden/i.test(d) ? 'бот не может писать в канал, сделайте его админом канала' : clean(d, 120) || 'неизвестная ошибка');
+}
+const mskLong = t => { const s = new Date(t).toLocaleString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + ', ' + new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }) + ' МСК'; return s[0].toUpperCase() + s.slice(1); };
+function tgText(d, gone) {
+  const e = x => String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const n = Object.keys(d.pool || {}).length, size = d.mainSize || 12, late = Date.now() > d.startAt + 3 * 3600e3;
+  const st = gone ? 'gone' : d.status === 'reg' && !late ? 'reg' : d.status === 'gather' && !late ? 'gather' : 'end';
+  const head = { reg: 'Открыта запись на кастомку', gather: 'Лобби открыто, подтвердите готовность', gone: 'Кастомка отменена', end: 'Запись закрыта' }[st];
+  const text = [`<b>${head}</b>`, e(mskLong(d.startAt)), 'Хост: ' + e(nickOf(accOfUid(d.host)) || d.hostNick || '—'), st === 'reg' ? (n > size ? `Записано: ${n}, основа собрана` : `Записано: ${n} из ${size}`) : ''].filter(Boolean).join('\n');
+  const btn = st === 'reg' ? 'Записаться' : st === 'gather' ? 'Зайти в лобби' : '';
+  return { text, end: st === 'gone' || st === 'end', markup: { inline_keyboard: btn ? [[{ text: btn, url: SITE + '/r/' + d.code }]] : [] } };
+}
+async function tgPost(R) {
+  const d = R.d;
+  if (!tgOn()) throw new Error('Telegram не подключён');
+  if (d.tg) throw new Error('карточка уже отправлена');
+  const t = tgText(d);
+  d.tg = { id: 0, k: t.text, end: false }; // сразу занимаем место, чтобы двойное нажатие не дало двух постов
+  try { d.tg.id = (await tg('sendPhoto', { chat_id: TG.chat, caption: t.text, parse_mode: 'HTML', reply_markup: t.markup }, await gameCard(d.startAt))).message_id; } catch (e) { d.tg = null; throw e; }
+  saveSoon();
+}
+async function tgSync(R, gone) {
+  const d = R.d;
+  if (!tgOn() || !d.tg || !d.tg.id || d.tg.end) return;
+  const t = tgText(d, gone);
+  if (t.text === d.tg.k) return;
+  try { await tg('editMessageCaption', { chat_id: TG.chat, message_id: d.tg.id, caption: t.text, parse_mode: 'HTML', reply_markup: t.markup }); }
+  catch (e) { if (/message to edit not found|can't be edited/i.test(e.message)) d.tg.end = true; else if (!/not modified/i.test(e.message)) return; }
+  d.tg.k = t.text; if (t.end) d.tg.end = true;
+  saveSoon();
+}
+let tgBusy = false;
+setInterval(async () => { if (tgBusy || !tgOn()) return; tgBusy = true; try { for (const R of [...rooms.values()]) await tgSync(R); } finally { tgBusy = false; } }, Number(process.env.TG_TICK_MS) || 20e3).unref();
+
 /* ---------- HTTP ---------- */
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const SEC_HEADERS = {
@@ -1032,6 +1090,10 @@ function send(res, code, obj) {
   }
   res.writeHead(code, h);
   res.end(body);
+}
+async function sendCard(res, at) {
+  let b; try { b = await gameCard(at); } catch (e) { return send(res, 500, { error: 'Не удалось собрать карточку' }); }
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': b.length, 'Cache-Control': 'public, max-age=3600', ...SEC_HEADERS }); res.end(b);
 }
 function readBody(req, lim = 64e3) {
   return new Promise(resolve => {
@@ -1093,7 +1155,8 @@ function ogTags(req, p) {
     desc = [d.status === 'reg' || d.status === 'gather' ? 'Записано ' + n + ' из ' + size : null, 'Хост ' + (nickOf(accOfUid(d.host)) || d.hostNick || '—'), d.imm ? 'Immortal Draft' : null].filter(Boolean).join(' · ') + '. Нажмите, чтобы записаться.';
   }
   return [`<meta property="og:site_name" content="QissMe Customs">`, `<meta property="og:type" content="website">`, `<meta property="og:title" content="${e(title)}">`, `<meta property="og:description" content="${e(desc)}">`,
-    `<meta property="og:image" content="${e(base)}/icon-512.png">`, `<meta property="og:url" content="${e(base + p)}">`, `<meta name="twitter:card" content="summary">`].join('\n');
+    ...(R && R.d.startAt ? [`<meta property="og:image" content="${e(base)}/api/rooms/${R.d.code}.png">`, '<meta property="og:image:width" content="1280">', '<meta property="og:image:height" content="720">', '<meta name="twitter:card" content="summary_large_image">'] : [`<meta property="og:image" content="${e(base)}/icon-512.png">`, '<meta name="twitter:card" content="summary">']),
+    `<meta property="og:url" content="${e(base + p)}">`].join('\n');
 }
 
 /* ---------- Статистика матчей ----------
@@ -1326,7 +1389,7 @@ async function handle(req, res) {
     writeSession(req, res, { uid: 'g:' + crypto.randomBytes(9).toString('base64url'), nick: u.nick || '', avatar: '', acc: null });
     return send(res, 200, { ok: true });
   }
-  if (p === '/api/flags' && M === 'GET') return send(res, 200, flagsPub());
+  if (p === '/api/flags' && M === 'GET') return send(res, 200, flagsPub(u));
   if (p.startsWith('/api/admin')) {
     if (!canModerate(u)) return send(res, 403, { error: 'Только для админа' });
     if (p === '/api/admin' && M === 'GET') {
@@ -1373,8 +1436,7 @@ async function handle(req, res) {
       return send(res, 200, { ok: true, state: admin });
     }
     if (p === '/api/admin/hosts' && M === 'POST') {
-      if (typeof b.only === 'boolean') { admin.hostsOnly = b.only; logA(u, b.only ? 'разрешил открывать запись только хостам' : 'разрешил открывать запись всем', ''); }
-      else {
+      {
         const acc = Number(b.acc) || 0;
         if (!acc) return send(res, 400, { error: 'Нет аккаунта' });
         admin.hosts = admin.hosts || {};
@@ -1383,6 +1445,14 @@ async function handle(req, res) {
       }
       saveAdmin();
       return send(res, 200, { ok: true, state: admin });
+    }
+    if (p === '/api/admin/tg' && M === 'POST') {
+      if (!tgOn()) return send(res, 400, { error: 'Сначала добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в настройках Render' });
+      try {
+        const bot = await tg('getMe', {}), chat = await tg('getChat', { chat_id: TG.chat }), mb = await tg('getChatMember', { chat_id: TG.chat, user_id: bot.id });
+        const can = mb.status === 'administrator' ? chat.type !== 'channel' || mb.can_post_messages !== false : mb.status === 'member' && chat.type !== 'channel';
+        return send(res, 200, can ? { ok: true, title: clean(chat.title || chat.username, 60) } : { error: 'Бот видит «' + clean(chat.title || chat.username, 60) + '», но не может туда писать: сделайте его админом' });
+      } catch (e) { return send(res, 200, { error: 'Не получилось: ' + e.message }); }
     }
     if (p === '/api/admin/noshow' && M === 'POST') {
       const acc = Number(b.acc) || 0;
@@ -1582,7 +1652,7 @@ async function handle(req, res) {
   if (p === '/api/rooms' && M === 'GET') {
     const list = [...rooms.values()].sort((a, b) => b.d.createdAt - a.d.createdAt).slice(0, 20)
       .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm, n: Object.keys(R.d.pool || {}).length, size: R.d.mainSize || 12, parent: R.d.parent || '' }));
-    return send(res, 200, { rooms: list, now: Date.now() });
+    return send(res, 200, { rooms: list, reg: regNext(u), now: Date.now() });
   }
   if (p === '/api/rooms' && M === 'POST') {
     if (!u.nick) return send(res, 400, { error: 'Сначала укажите ник или войдите через Steam' });
@@ -1593,15 +1663,26 @@ async function handle(req, res) {
     if (!seq.some(x => x[0] === 'p')) return send(res, 400, { error: 'В порядке ходов нужен хотя бы один пик' });
     if (seq.filter(x => x === 'pA').length > 10 || seq.filter(x => x === 'pB').length > 10) return send(res, 400, { error: 'Не больше 10 пиков на команду' });
     const timer = TIMERS.includes(Number(b.timer)) ? Number(b.timer) : 30;
-    if (b.playerDraft !== false && (b.reg !== false || Number(b.startAt) > 0) && !canHostReg(u)) return send(res, 403, { error: 'Открывать запись на кастомку могут только хосты сайта. Попросите админа выдать право или создайте быстрый драфт без регистрации.' });
+    const reg = b.reg !== false || Number(b.startAt) > 0;
+    if (reg && !canHostReg(u)) return send(res, 403, { error: 'Запись открывают только хосты и админы. Вам доступен быстрый драфт.' });
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
     const sa = Number(b.startAt) || 0;
-    if (sa && (sa < Date.now() - 60e3 || sa > Date.now() + 7 * 24 * 3600e3)) return send(res, 400, { error: 'Время начала: от текущего момента до 7 дней вперёд' });
-    const R = makeRoom({ host: u, seq, timer, names, pd: b.playerDraft !== false, order: b.order, imm: !!b.imm, reg: b.reg !== false, startAt: sa > Date.now() ? sa : 0, reserve: timer ? Number(b.reserve) : 0 });
+    if (reg && !(sa > Date.now() && sa < Date.now() + REG_AHEAD)) return send(res, 400, { error: 'Укажите дату и время начала: не раньше текущего момента и не дальше 28 дней' });
+    const R = makeRoom({ host: u, seq, timer, names, pd: reg || b.playerDraft !== false, order: b.order, imm: !!b.imm, reg, startAt: reg ? sa : 0, reserve: timer ? Number(b.reserve) : 0 });
     saveSoon();
-    return send(res, 200, { code: R.d.code });
+    let tgr;
+    if (reg && b.tg && tgOn()) { if (limited('tg:' + u.uid, 60000)) tgr = 'карточку можно отправлять раз в минуту'; else try { await tgPost(R); tgr = 'ok'; } catch (e) { tgr = e.message; rate.delete('tg:' + u.uid); } }
+    return send(res, 200, { code: R.d.code, tg: tgr });
   }
 
+  // Карточка: предпросмотр для хоста и картинка для превью ссылки на комнату
+  if (p === '/api/card' && M === 'GET') {
+    const at = Number(url.searchParams.get('at')) || 0;
+    if (!canHostReg(u) || !(at > Date.now() - 864e5 && at < Date.now() + REG_AHEAD + 864e5)) return send(res, 404, { error: 'Нет такой карточки' });
+    return sendCard(res, at);
+  }
+  m = /^\/api\/rooms\/([A-Z0-9]{4,6})\.png$/.exec(p);
+  if (m && M === 'GET') { const R = rooms.get(m[1]); return R && R.d.startAt ? sendCard(res, R.d.startAt) : send(res, 404, { error: 'У этой комнаты нет карточки' }); }
   m = /^\/api\/rooms\/([A-Z0-9]{4,6})\.ics$/.exec(p);
   if (m && M === 'GET') {
     // Файл для календаря: событие на время кастомки с напоминанием за 15 минут
@@ -1650,9 +1731,18 @@ async function handle(req, res) {
       if (b.type === 'delete') {
         if ((R.d.host !== u.uid && !isAdmin(u))) return send(res, 403, { error: 'Удалить комнату может только хост' });
         clearTimeout(R.tm);
+        tgSync(R, true).catch(() => {});
         broadcast(R, 'deleted');
         rooms.delete(R.d.code);
         saveSoon();
+        return send(res, 200, { ok: true });
+      }
+      if (b.type === 'tg') {
+        if (R.d.host !== u.uid && !canModerate(u)) return send(res, 403, { error: 'Карточку отправляет хост' });
+        if (R.d.status !== 'reg' || !R.d.startAt) return send(res, 400, { error: 'Карточка есть только у открытой записи' });
+        if (limited('tg:' + u.uid, 60000)) return send(res, 429, { error: 'Карточку можно отправлять раз в минуту' });
+        try { await tgPost(R); } catch (e) { rate.delete('tg:' + u.uid); return send(res, 502, { error: 'Не отправилось: ' + e.message }); }
+        broadcast(R);
         return send(res, 200, { ok: true });
       }
       // Запись на игру: если в основе уже 12, игрок попадает во второе лобби (отдельная параллельная игра)
