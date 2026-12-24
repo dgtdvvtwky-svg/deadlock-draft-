@@ -18,6 +18,7 @@ const REG = { eu: 'Европа', ru: 'Россия / СНГ', na: 'Северн
 const ST = { reg: 'Регистрация', gather: 'Сбор игроков', pdraft: 'Выбор игроков', wait: 'Ожидание драфта героев', draft: 'Драфт героев', done: 'Лобби' };
 const STEAM_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 2a10 10 0 0 0-9.96 9.04l5.36 2.21a2.83 2.83 0 0 1 1.6-.49h.15l2.38-3.45v-.05a3.77 3.77 0 1 1 3.77 3.77h-.09l-3.4 2.42v.13a2.83 2.83 0 0 1-5.6.57L2.4 14.6A10 10 0 1 0 12 2Zm-4.7 15.2-1.23-.51a2.13 2.13 0 1 0 1.17-2.93l1.27.52a1.57 1.57 0 1 1-1.2 2.92Zm9.6-7.27a2.51 2.51 0 1 0-2.51 2.51 2.51 2.51 0 0 0 2.5-2.51Zm-4.4 0a1.89 1.89 0 1 1 1.89 1.89 1.89 1.89 0 0 1-1.9-1.89Z"/></svg>';
 const PLUS = '<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+const FLAKE = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5v19M3.8 7.2l16.4 9.6M20.2 7.2 3.8 16.8M9.4 4.4 12 6.8l2.6-2.4M9.4 19.6l2.6-2.4 2.6 2.4M4.3 11l3.4-.9-.9-3.4M19.7 13l-3.4.9.9 3.4M19.7 11l-3.4-.9.9-3.4M4.3 13l3.4.9-.9 3.4"/></svg>';
 const DOOR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16M3 21h18M15 12h.01"/></svg>';
 const plural = (n, a, b, c) => { const m = n % 100, k = n % 10; return m > 10 && m < 20 ? c : k === 1 ? a : k > 1 && k < 5 ? b : c; };
 
@@ -226,29 +227,29 @@ async function cardBlob() {
   if (bg) { x.globalAlpha = 0.38; x.drawImage(bg, 0, (bg.height - bg.width * HH / W) / 2, bg.width, bg.width * HH / W, 0, 0, W, HH); x.globalAlpha = 1; }
   const g = x.createLinearGradient(0, 0, 0, HH); g.addColorStop(0, 'rgba(14,21,19,.55)'); g.addColorStop(1, 'rgba(14,19,17,.92)'); x.fillStyle = g; x.fillRect(0, 0, W, HH);
   x.textAlign = 'center'; x.fillStyle = '#E9D3A2'; x.font = '600 44px "Playfair Display", Georgia, serif'; x.fillText('QissMe Customs', W / 2, 70);
-  x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
+  x.fillStyle = '#A9AA99'; x.font = '500 15px "Sofia Sans Semi Condensed", system-ui, sans-serif'; x.fillText('DEADLOCK DRAFT · КОМНАТА #' + code + ' · ' + new Date().toLocaleDateString('ru-RU'), W / 2, 100);
   const heroImgs = {};
   await Promise.all(A.filter(a => a.h).map(async a => { heroImgs[a.h] = await loadImg(prox(HM[a.h].img)); }));
   const col = (t, X) => {
-    const tcol = t === 'A' ? '#E05C6E' : '#45C2A8', P = A.filter(a => a.t === t && a.s === 'p' && a.h), Bn = A.filter(a => a.t === t && a.s === 'b' && a.h);
+    const tcol = t === 'A' ? '#EE9A3A' : '#7DA2F2', P = A.filter(a => a.t === t && a.s === 'p' && a.h), Bn = A.filter(a => a.t === t && a.s === 'b' && a.h);
     x.textAlign = 'left'; x.fillStyle = tcol; x.font = '600 30px "Playfair Display", Georgia, serif'; x.fillText(fit(x, tname(t), 500), X, 160);
     P.slice(0, 7).forEach((a, i) => {
       const Y = 180 + i * 62, h = HM[a.h], s = L.slots && L.slots[t + i];
-      x.fillStyle = 'rgba(255,255,255,.05)'; rrect(x, X, Y, 500, 54, 12); x.fill();
+      x.fillStyle = 'rgba(255,255,255,.05)'; rrect(x, X, Y, 500, 54, 0); x.fill();
       const im = heroImgs[a.h];
-      x.save(); rrect(x, X + 6, Y + 5, 44, 44, 9); x.clip(); x.fillStyle = '#26302c'; x.fillRect(X + 6, Y + 5, 44, 44);
+      x.save(); rrect(x, X + 6, Y + 5, 44, 44, 0); x.clip(); x.fillStyle = '#26302c'; x.fillRect(X + 6, Y + 5, 44, 44);
       if (im) { const sw = Math.min(im.width, im.height); x.drawImage(im, (im.width - sw) / 2, 0, sw, sw, X + 6, Y + 5, 44, 44); }
       x.restore();
-      x.fillStyle = '#EDE6D6'; x.font = '600 20px Inter, system-ui, sans-serif'; x.fillText(fit(x, h.name, 220), X + 64, Y + 34);
-      x.fillStyle = '#A9AA99'; x.font = '500 17px Inter, system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(fit(x, s && s.nick ? s.nick : '', 200), X + 488, Y + 34); x.textAlign = 'left';
+      x.fillStyle = '#EDE6D6'; x.font = '600 20px "Sofia Sans Semi Condensed", system-ui, sans-serif'; x.fillText(fit(x, h.name, 220), X + 64, Y + 34);
+      x.fillStyle = '#A9AA99'; x.font = '500 17px "Sofia Sans Semi Condensed", system-ui, sans-serif'; x.textAlign = 'right'; x.fillText(fit(x, s && s.nick ? s.nick : '', 200), X + 488, Y + 34); x.textAlign = 'left';
     });
     x.fillStyle = '#A9AA99'; x.font = '500 15px Inter, system-ui, sans-serif';
     x.fillText(fit(x, 'Баны: ' + (Bn.length ? Bn.map(a => HM[a.h].name).join(', ') : 'нет'), 500), X, 180 + Math.max(P.length, 1) * 62 + 24);
   };
   col('A', 70); col('B', 630);
   x.fillStyle = '#D9B26A'; x.beginPath(); x.arc(W / 2, 360, 22, 0, Math.PI * 2); x.fill();
-  x.fillStyle = '#21180A'; x.font = '700 16px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
-  x.fillStyle = '#7f8174'; x.font = '500 14px Inter, system-ui, sans-serif'; x.fillText('deadlock-draft.onrender.com', W / 2, HH - 24);
+  x.fillStyle = '#21180A'; x.font = '700 16px "Sofia Sans Semi Condensed", system-ui, sans-serif'; x.textAlign = 'center'; x.fillText('VS', W / 2, 366);
+  x.fillStyle = '#7f8174'; x.font = '500 14px "Sofia Sans Semi Condensed", system-ui, sans-serif'; x.fillText('deadlock-draft.onrender.com', W / 2, HH - 24);
   return new Promise(r => c.toBlob(b => r(b), 'image/png'));
 }
 async function shareCard(btn) {
@@ -286,7 +287,7 @@ function renderHeader() {
     : `<input id="mynick" maxlength="24" placeholder="Ваш ник (гость)" aria-label="Ваш ник" value="${esc(me.nick)}"><a class="btn steam small" href="/auth/steam${back}">${STEAM_ICON}Войти через Steam</a>`);
   if (me.acc) loadStats(me.acc);
   if (!$('hsearch')) { const nv2 = document.querySelector('.nav'); if (nv2) nv2.insertAdjacentHTML('afterend', '<form class="hsrch" id="hsf" role="search"><input id="hsearch" list="hsl" placeholder="Найти игрока" aria-label="Найти игрока по нику" autocomplete="off"><datalist id="hsl"></datalist></form>'); }
-  if (!$('snowt') && isWinter()) { const f2 = document.querySelector('.who'); if (f2) f2.insertAdjacentHTML('afterbegin', '<button class="snowb" id="snowt" data-a="snowt" aria-label="Зимнее оформление">❄</button>'); winterApply(); }
+  if (!$('snowt') && isWinter()) { const f2 = document.querySelector('.who'); if (f2) f2.insertAdjacentHTML('afterbegin', '<button class="snowb" id="snowt" data-a="snowt" aria-label="Новогоднее оформление">' + FLAKE + '</button>'); winterApply(); }
 }
 /* поиск игрока в шапке: ники из статистики, по Enter открывается профиль */
 let HSN = null;
@@ -332,7 +333,7 @@ function stPlayersRows() {
   const val = { g: x => x.g, w: x => x.g ? x.w / x.g : 0, kda: x => (x.k + x.a) / Math.max(1, x.d), mvp: x => x.mvp, dmg: x => x.g ? x.dmg / x.g : 0 }[stSort];
   if (val) P.sort((a, b) => (val(b) - val(a)) * (stDir < 0 ? 1 : -1) || a.place - b.place);
   if (!P.length) return `<p class="mu">${q2 || stMin ? 'Никого не нашли.' : SV.ready ? 'Пока нет сыгранных матчей.' : 'Собираем историю матчей, обновите страницу через минуту.'}</p>`;
-  return P.map(x => `<div class="lrow st"><span class="lnum">${x.place}</span>${plink(N, x.acc)}<span>${x.g}</span><span class="${pct(x.w, x.g) >= 50 ? 'okc' : 'bad'}">${pct(x.w, x.g)}%</span><span>${kdaOf(x)}</span><span>${x.mvp ? '<span class="mvp m1">×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">${fmtK(Math.round(x.dmg / Math.max(1, x.g)))}</span></div>`).join('');
+  return P.map(x => `<div class="lrow st"><span class="lnum${x.place < 4 ? ' m' + x.place : ''}">${x.place}</span>${plink(N, x.acc)}<span>${x.g}</span><span class="wrc ${pct(x.w, x.g) >= 50 ? 'okc' : 'bad'}" style="--w:${pct(x.w, x.g)}%">${pct(x.w, x.g)}%</span><span>${kdaOf(x)}</span><span>${x.mvp ? '<span class="mvp m1">×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">${fmtK(Math.round(x.dmg / Math.max(1, x.g)))}</span></div>`).join('');
 }
 function stMatchRow(m, N) {
   const ic = a => a.map(h => hico(h)).join('');
@@ -461,7 +462,7 @@ function paintProfile() {
     <div class="pplace"><span class="lbl">Место в матче</span>${T.commonPlace ? `<span class="mu sm">чаще всего</span><b>${T.commonPlace}-е</b><span class="mu sm">в среднем</span><b>${T.avgPlace}</b>` : '<span class="mu sm">нет данных</span>'}</div>
     <div class="ptop"><span class="lbl">Топ героев</span>${top || '<span class="mu sm">нет игр в рейтинге</span>'}<span class="mu xs">рейтинг за сезон</span></div>
     ${adm}</section>`;
-  const tile = (l, v, sub, cls = '') => `<div class="tile"><span class="lbl">${l}</span><b class="${cls}">${v}</b>${sub ? `<span class="mu sm">${sub}</span>` : ''}</div>`;
+  const tile = (l, v, sub, cls = '') => `<div class="ptile"><span class="lbl">${l}</span><b class="${cls}">${v}</b>${sub ? `<span class="mu sm">${sub}</span>` : ''}</div>`;
   const over = `<div class="card pover"><h2>Обзор кастомок</h2><span class="mu sm">Только наши кастомные игры, по данным Deadlock API.</span>
     <div class="tiles">${tile('Винрейт', g ? pct(T.w, g) + '%' : '—', g ? `${T.w}П – ${g - T.w}П` : 'игр пока нет', g && pct(T.w, g) >= 50 ? 'okc' : g ? 'bad' : '')}
     ${tile('KDA', g ? kdaOf(T) : '—', g ? `${(T.k / g).toFixed(1)} / ${(T.d / g).toFixed(1)} / ${(T.a / g).toFixed(1)}` : '')}
@@ -659,7 +660,7 @@ function go(path) { if (location.pathname !== path) history.pushState(null, '', 
 function route() {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(location.pathname);
   if (es) { es.close(); es = null; }
-  clearInterval(listT); room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
+  clearInterval(listT); delete document.body.dataset.st; room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
   const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname);
   if (m) { view = 'room'; code = m[1].toUpperCase(); shell(); connect(); }
   else if (/^\/stats\/?$/.test(location.pathname)) { view = 'stats'; code = null; statsView(); }
@@ -695,13 +696,14 @@ function homeView() {
    <img class="pocket" src="/art/pocket-960.webp" width="960" height="1200" alt="Pocket в клубе на перекрёстках Нью-Йорка" fetchpriority="high" decoding="async">
    <div class="ntitle">
     <div class="bt"><svg class="seal" viewBox="0 0 120 64" fill="none" stroke="currentColor" aria-hidden="true"><path d="M3 52h114M12 52 60 4l48 48M30 52a30 30 0 1 1 60 0M18 52a42 42 0 1 1 84 0M60 4v56M42 35l18-18 18 18M50 52l10-12 10 12M4 57h112" stroke-width=".85"/><circle cx="60" cy="52" r="4" fill="currentColor"/></svg>
+    <svg class="dial" id="nydial" viewBox="0 0 400 400" aria-hidden="true"></svg>
     <h1>QissMe<small>CUSTOMS</small></h1>
-    <div class="eyebrow">Драфт для Deadlock</div></div>
+    <div class="eyebrow">Драфт для Deadlock</div><div class="nycd" id="nycd" hidden></div></div>
     <p class="lead">Кастомки Deadlock без хаоса: запись, капитаны, драфт героев и лобби 6 × 6 в одном месте.</p>
     <div class="nextc" id="nextc" hidden></div>
     <div class="cta"><button class="pri big" data-a="create" data-m="reg" id="createb">${PLUS}<span>Открыть запись</span></button><button class="big" data-a="create" data-m="quick">Быстрый драфт</button>
+     <label class="satq"><span>Начало кастомки <span class="mu">(необязательно)</span></span><input type="datetime-local" id="sat"></label>
      <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button class="sec">Войти</button></form></div>
-    <label class="satq"><span>Начало кастомки <span class="mu">(необязательно)</span></span><input type="datetime-local" id="sat"></label>
     <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span>${seenHow() ? '<button class="linkb" data-a="howshow">Как это работает?</button>' : ''}</div>
    </div>
    <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
@@ -732,7 +734,7 @@ function homeView() {
     </details>
     <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. Если задан запас времени, у каждой команды он свой на весь драфт (и выбор игроков, и героев): когда время хода кончилось, сначала тратится запас, и только когда кончился и он, сайт ходит сам. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
   </section>`;
-  $('fmt').value = hPre; seqPaint(); hostGate();
+  $('fmt').value = hPre; seqPaint(); hostGate(); nyScene(); nyPaint(true);
   fitTitle(); try { document.fonts.ready.then(fitTitle); } catch (e) { /* без шрифтов */ }
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
@@ -770,7 +772,7 @@ async function loadList() {
   const el = $('rlist'); if (!el || view !== 'home') return;
   if (j.error) { el.innerHTML = `<span class="mu sm">${esc(j.error)}</span>`; return; }
   const rs = Array.isArray(j.rooms) ? j.rooms : [];
-  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}${r.status === 'reg' && r.n ? ' · записано ' + Number(r.n) : ''}</span></span><span class="st">${esc(ST[r.status] || '')}<br>${esc(ago(r.createdAt))}</span></a>`).join('')
+  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}${r.status === 'reg' && r.n ? ' · записано ' + Number(r.n) : ''}</span></span><span class="st">${esc(ST[r.status] || '')} · ${esc(ago(r.createdAt))}</span></a>`).join('')
     : `<div class="empty"><span class="eico" aria-hidden="true">${DOOR}</span><span>Пока ни одной открытой комнаты.</span><button class="link" data-a="create">Создать первую →</button></div>`;
   hoff = Number(j.now) ? Number(j.now) - Date.now() : 0; NEXT = nextGame(rs); paintNext();
   const n = rs.length, c = $('rcnt'), o = $('nopen');
@@ -899,9 +901,9 @@ function teamHTML(t) {
   }
   return `<div><div class="tn">${esc(tname(t))}</div><div class="side">${SIDE[t]} · ${t === 'A' ? 'Amber' : 'Sapphire'}</div></div>
    <div class="seat">${seatHTML(t)}</div>
-   ${roster}
-   ${pdPhase() ? '' : `${nb ? `<div><div class="lbl">Баны</div><div class="bans">${bans}</div></div>` : ''}
-   <div class="picks"><div class="lbl">Пики</div>${picks}</div>`}`;
+   ${pdPhase() ? '' : `<div class="picks"><div class="lbl">Пики</div>${picks}</div>
+   ${nb ? `<div><div class="lbl">Баны</div><div class="bans">${bans}</div></div>` : ''}`}
+   ${roster}`;
 }
 const XO = t => (t === 'A' ? '✕' : t === 'B' ? '◯' : '');
 // Только для админа: тест без 12 живых людей
@@ -1297,6 +1299,8 @@ function render() {
   if (ae && ae.tagName === 'INPUT' && ae.closest('#lobbyC, #regC')) { pending = true; return; }
   pending = false;
   $('rstat').textContent = ST[room.status] || '';
+  if (document.body.dataset.st === 'draft' && room.status === 'done') { window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); if (document.body.classList.contains('ny')) nyCheer(3500); }
+  document.body.dataset.st = room.status;
   if ($('rimm')) $('rimm').hidden = !room.imm;
   turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
@@ -1407,9 +1411,9 @@ document.addEventListener('click', async e => {
     const ni = $('mynick'); if (ni && ni.value.trim() && ni.value.trim() !== me.nick) await saveNick(ni.value);
     if (!(await needNick())) return;
     if (!hSeq.some(x => x[0] === 'p')) { toast('В порядке ходов нужен хотя бы один пик'); return; }
-    b.disabled = true;
     const quick = b.dataset.m === 'quick';
     if (!quick && !canHostReg()) { toast('Открывать запись могут только хосты сайта. Сделайте быстрый драфт или попросите админа выдать право.'); return; }
+    b.disabled = true;
     const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, reg: !quick, order: $('pord').value, reserve: Number(($('rsv') || {}).value) || 0, startAt: !quick && $('sat').value ? new Date($('sat').value).getTime() : 0 });
     b.disabled = false;
     if (j.error) toast(j.error); else go('/r/' + j.code);
@@ -1544,7 +1548,7 @@ document.addEventListener('submit', e => { if (e.target && e.target.id === 'hsf'
 document.addEventListener('change', e => { if (e.target && e.target.id === 'hsearch' && HSN && HSN.some(x => x.nick === e.target.value)) hsGo(); });
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } if (e.target.id === 'stq' && SV) { stQ = e.target.value; const sb = $('stbody'); if (sb) sb.innerHTML = stPlayersRows(); } if (e.target.id === 'adq' && AD) { adQ = e.target.value; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); } });
 document.addEventListener('change', e => {
-  if (e.target && (e.target.id === 'preg' || e.target.id === 'pdon')) { const s2 = $('createb') && $('createb').querySelector('span'); if (s2) s2.textContent = $('preg').checked && $('pdon').checked ? 'Открыть регистрацию' : 'Создать комнату'; }
+  if (e.target && (e.target.id === 'preg' || e.target.id === 'pdon')) { const s2 = $('createb') && $('createb').querySelector('span'); if (s2) s2.textContent = $('preg').checked && $('pdon').checked ? 'Открыть запись' : 'Создать комнату'; }
   const el = e.target, id = el.id;
   if (id === 'mynick') saveNick(el.value);
   else if (id === 'tpl') { const t = tplGet()[Number(el.value)]; if (el.value !== '' && t) { tplApply(t); if ($('tpln')) $('tpln').value = t.name; toast('Шаблон «' + t.name + '» применён'); } }
@@ -1585,44 +1589,115 @@ window.addEventListener('popstate', route);
   if (sp.get('login')) { toast(sp.get('login') === 'ok' ? 'Вы вошли через Steam' : 'Не удалось войти через Steam, попробуйте ещё раз'); history.replaceState(null, '', location.pathname); }
   route();
 })();
-/* ---------- зима: снег в несколько слоёв, гирлянда-провисами с тёплыми лампочками, снежные шапки; кнопка ❄ выключает ---------- */
+/* ---------- Новый год и зима ----------
+   Зима (снег, снежные шапки): декабрь — февраль. Новый год (ёлка, еловая гирлянда, часы декабря, салют): 1 декабря — 14 января.
+   Кнопка со снежинкой в шапке выключает всё сразу. */
 function isWinter() { const m = new Date().getMonth(); return m === 11 || m <= 1; }
+function isNY() { const d = new Date(), m = d.getMonth(); return m === 11 || (m === 0 && d.getDate() <= 14); }
 function winterOn() { try { return localStorage.getItem('dlk_winter') !== '0'; } catch (e) { return true; } }
-var snowRaf = 0, snowSized = false, garW = 0;
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+var snowRaf = 0, snowSized = false, nyMode = '', fwHome = null;
 function winterApply() {
-  const on = isWinter() && winterOn();
-  document.body.classList.toggle('winter', on);
-  const btn = $('snowt'); if (btn) { btn.setAttribute('aria-pressed', String(on)); btn.title = on ? 'Выключить зимнее оформление' : 'Включить зимнее оформление'; }
+  const on = isWinter() && winterOn(), ny = on && isNY();
+  document.body.classList.toggle('winter', on); document.body.classList.toggle('ny', ny);
+  const btn = $('snowt'); if (btn) { const l = isNY() ? 'новогоднее' : 'зимнее'; btn.setAttribute('aria-pressed', String(on)); btn.title = (on ? 'Выключить ' : 'Включить ') + l + ' оформление'; }
+  const bar = document.querySelector('body>.bar'), gar = document.querySelector('.garland');
+  if (ny && !gar && bar) bar.insertAdjacentHTML('beforeend', '<div class="garland" aria-hidden="true"></div>'); else if (!ny && gar) gar.remove();
   let cv = $('snow');
-  if (!on) { if (cv) cv.remove(); const g = document.querySelector('.garland'); if (g) g.remove(); garW = 0; cancelAnimationFrame(snowRaf); snowRaf = 0; return; }
-  garlandBuild();
-  if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; cv.setAttribute('aria-hidden', 'true'); const bd = document.querySelector('body>.backdrop'); if (bd) bd.after(cv); else document.body.prepend(cv); snowStart(cv); }
+  if (!on) { if (cv) cv.remove(); cancelAnimationFrame(snowRaf); snowRaf = 0; }
+  else if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; cv.setAttribute('aria-hidden', 'true'); const bd = document.querySelector('body>.backdrop'); if (bd) bd.after(cv); else document.body.prepend(cv); snowStart(cv); }
+  nyScene(); nyPaint(true); hdrH();
 }
 function winterToggle() {
-  const on = !(isWinter() && winterOn());
+  const on = !(isWinter() && winterOn()), l = isNY() ? 'Новогоднее' : 'Зимнее';
   try { localStorage.setItem('dlk_winter', on ? '1' : '0'); } catch (e) { /* нет хранилища */ }
-  winterApply(); toast(on ? 'Зимнее оформление включено' : 'Зимнее оформление выключено');
+  winterApply(); toast(l + (on ? ' оформление включено' : ' оформление выключено'));
 }
-/* гирлянда: провода провисают дугами, лампочки висят на них и мягко переливаются */
-function garlandBuild() {
-  const bar = document.querySelector('body>.bar'); if (!bar) return;
-  const W = Math.round(bar.getBoundingClientRect().width); if (!W || W === garW) return; garW = W;
-  const mob = W < 700, span = mob ? 130 : 200, n = Math.max(2, Math.round(W / span)), sw = W / n, sag = mob ? 12 : 18, per = mob ? 4 : 5;
-  const C = ['#E2B676', '#C98A7C', '#EBCB98', '#9DBBA4', '#E2B676', '#A3B5CC'];
-  let wire = '', bulbs = '', k = 0;
-  for (let s = 0; s < n; s++) {
-    const x0 = s * sw, x1 = x0 + sw, xm = (x0 + x1) / 2;
-    wire += `M${x0.toFixed(1)} 3Q${xm.toFixed(1)} ${3 + 2 * sag} ${x1.toFixed(1)} 3`;
-    for (let i = 0; i < per; i++) {
-      const t = (i + 0.5) / per, x = x0 + (x1 - x0) * t, y = 3 + 2 * sag * 2 * t * (1 - t) / 2 * 2;
-      const ang = Math.atan2(4 * sag * (1 - 2 * t), sw) * 57.3 * 0.35, c = C[k % C.length], d = ((k * 0.73) % 3.1).toFixed(2);
-      bulbs += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(1)}) scale(${mob ? 0.9 : 1})"><circle class="gl" cx="0" cy="12" r="10" fill="url(#gg${k % C.length})" style="animation-delay:-${d}s"/><path d="M-1.9 0h3.8v4.6h-3.8z" fill="#2b3129"/><path d="M-1.9 1.6h3.8M-1.9 3.1h3.8" stroke="#454d42" stroke-width=".5"/><path class="gb" d="M-1.9 4.6C-2 6.4-4 8.2-4 11.2-4 14.6-1.6 17.6 0 19.4 1.6 17.6 4 14.6 4 11.2 4 8.2 2 6.4 1.9 4.6Z" fill="url(#gf${k % C.length})" style="animation-delay:-${d}s"/><path d="M-1.6 8.2C-2.6 9.6-2.8 11.6-2.2 13.4" stroke="#fff" stroke-opacity=".35" stroke-width=".9" fill="none" stroke-linecap="round"/></g>`;
-      k++;
-    }
+/* гирлянда прячется, когда страницу листают: она не должна закрывать полосу хода */
+window.addEventListener('scroll', () => document.body.classList.toggle('scr', window.scrollY > 24), { passive: true });
+
+/* ёлка и салют стоят внутри картины с клубом: слой повторяет размеры фона, поэтому всё остаётся на своих местах при любой ширине */
+function nyScene() {
+  const bd = document.querySelector('body>.backdrop'); if (!bd) return;
+  let sc = bd.querySelector('.nysc');
+  if (view !== 'home' || !document.body.classList.contains('ny')) { if (sc) sc.remove(); if (fwHome) { fwHome.stop(); fwHome = null; } return; }
+  if (sc) return;
+  bd.insertAdjacentHTML('beforeend', '<div class="nysc"><canvas id="fw"></canvas><i class="nytree"></i><i class="nytree gl"></i></div>');
+  if (!calm()) { fwHome = fireworks($('fw'), true); fwHome.loop(); }
+}
+
+/* часы декабря: 31 деление вместо минут, ёлочный шар идёт по кругу и встаёт на XII в новогоднюю полночь */
+function nyState() {
+  const n = new Date(), y = n.getFullYear();
+  if (n.getMonth() === 11) return { mode: 'count', year: y + 1, left: new Date(y + 1, 0, 1).getTime() - n.getTime(), p: Math.min(1, (n.getTime() - new Date(y, 11, 1).getTime()) / (31 * 864e5)), day: n.getDate() };
+  return { mode: 'greet', year: y, left: 0, p: 1, day: 31 };
+}
+function dialSVG(s) {
+  const P = (r, a) => { const t = (a - 90) * Math.PI / 180; return (200 + r * Math.cos(t)).toFixed(1) + ' ' + (200 + r * Math.sin(t)).toFixed(1); };
+  let rays = '', on = '', off = '';
+  for (let i = 0; i < 62; i++) { const a = i * 360 / 62; rays += `M${P(i % 2 ? 152 : 146, a)}L${P(163, a)}`; }
+  for (let i = 0; i < 31; i++) { const a = i * 360 / 31, b = a + 360 / 31 - 2.4, d = `M${P(170, a + 1.2)}A170 170 0 0 1 ${P(170, b)}L${P(183, b)}A183 183 0 0 0 ${P(183, a + 1.2)}Z`; if (s.mode === 'greet' || i < s.day) on += d; else off += d; }
+  const A = s.p * 360, [bx, by] = P(176.5, A).split(' ');
+  return `<defs><radialGradient id="dlb"><stop offset="0" stop-color="#070d0b" stop-opacity=".86"/><stop offset=".72" stop-color="#070d0b" stop-opacity=".7"/><stop offset="1" stop-color="#070d0b" stop-opacity=".18"/></radialGradient>
+    <radialGradient id="dlr" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#ffb3ae"/><stop offset=".35" stop-color="#c01f33"/><stop offset="1" stop-color="#4a0512"/></radialGradient></defs>
+    <circle cx="200" cy="200" r="192" fill="url(#dlb)"/><circle cx="200" cy="200" r="191" class="dl1"/><circle cx="200" cy="200" r="187" class="dl0"/><circle cx="200" cy="200" r="166" class="dl0"/>
+    <path d="${rays}" class="dl0"/><path d="${off}" class="dloff"/><path d="${on}" class="dlon"/>
+    <path d="M200 22 210 34 200 46 190 34Z" class="dlx"/><path d="M176 9h48l7 9-7 9h-48l-7-9Z" class="dlp"/><text x="200" y="24" class="dlt">XII</text>
+    ${s.mode === 'count' ? `<g transform="translate(${bx} ${by})"><circle r="11" fill="url(#dlr)" stroke="#f3e2b8" stroke-width="1.4"/><ellipse cx="-3.6" cy="-4.2" rx="2.6" ry="1.7" fill="#fff" opacity=".85" transform="rotate(-35)"/></g>` : ''}`;
+}
+function nyPaint(force) {
+  const dl = $('nydial'), cd = $('nycd'); if (!dl || !cd) return;
+  const ny = document.body.classList.contains('ny'); cd.hidden = !ny; if (!ny) { dl.innerHTML = ''; nyMode = ''; return; }
+  const s = nyState(), key = s.mode + s.day + s.year;
+  if (force || key !== nyMode) {
+    const was = nyMode; nyMode = key; dl.innerHTML = dialSVG(s);
+    cd.innerHTML = s.mode === 'count' ? `<span>До ${s.year} года</span><b id="nyt" role="timer" aria-live="off"></b>` : `<b class="gr">С Новым<br>${s.year} годом!</b>`;
+    if (was.startsWith('count') && s.mode === 'greet') { toast('С Новым годом!'); nyCheer(14000); }
   }
-  const defs = C.map((c, i) => `<radialGradient id="gg${i}"><stop offset="0" stop-color="${c}" stop-opacity=".32"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient><radialGradient id="gf${i}" cx=".42" cy=".45" r=".7"><stop offset="0" stop-color="#FFF3DD" stop-opacity=".9"/><stop offset=".35" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity=".78"/></radialGradient>`).join('');
-  const old = document.querySelector('.garland'); if (old) old.remove();
-  bar.insertAdjacentHTML('beforeend', `<div class="garland" aria-hidden="true"><svg width="${W}" height="${sag + 34}" viewBox="0 0 ${W} ${sag + 34}"><defs>${defs}</defs><path d="${wire}" fill="none" stroke="#26302a" stroke-width="1.2"/>${bulbs}</svg></div>`);
+  const t = $('nyt'); if (!t) return;
+  const x = Math.max(0, Math.floor(s.left / 1000)), d = Math.floor(x / 86400), p2 = v => String(v).padStart(2, '0');
+  t.textContent = (d ? d + ' ' + plural(d, 'день', 'дня', 'дней') + ' ' : '') + p2(Math.floor(x % 86400 / 3600)) + ':' + p2(Math.floor(x % 3600 / 60)) + ':' + p2(x % 60);
+}
+setInterval(() => { if (view === 'home') nyPaint(); }, 1000);
+
+/* салют. На главной он взлетает из-за крыш (контур неба снят с картины), в комнате — поверх страницы, когда драфт закончен */
+const SKY = [441, 74, 857, 62, 857, 176, 845, 166, 832, 206, 795, 212, 778, 214, 776, 176, 769, 152, 757, 134, 752, 108, 748, 68, 744, 108, 738, 134, 726, 154, 722, 200, 712, 226, 700, 200, 686, 204, 670, 224, 668, 246, 652, 252, 645, 236, 632, 232, 620, 240, 617, 270, 592, 270, 578, 262, 566, 276, 558, 296, 538, 318, 522, 318, 518, 290, 507, 285, 492, 300, 478, 300, 474, 262, 460, 246, 446, 262, 441, 288];
+const FWC = [['#FFE9B0', '#F2B84B'], ['#FFD0C8', '#E2364A'], ['#D9FFE9', '#3FBF86'], ['#FFFFFF', '#C9DDEA']];
+function fireworks(cv, scene) {
+  const x = cv.getContext('2d'); let W = 0, H = 0, k = 1, S = [], raf = 0, last = 0, tm = 0, end = 0;
+  const size = () => { const r = cv.getBoundingClientRect(); W = cv.width = Math.max(1, Math.round(r.width)); H = cv.height = Math.max(1, Math.round(r.height)); k = scene ? W / 417 : 1; };
+  const clip = () => { x.beginPath(); for (let i = 0; i < SKY.length; i += 2) x.lineTo((SKY[i] - 441) * k, (SKY[i + 1] - 62) * k); x.closePath(); x.clip(); };
+  const burst = (X, Y, c, sc) => {
+    const n = Math.round(46 + Math.random() * 26), v0 = (1.5 + Math.random() * 0.7) * sc, ring = Math.random() < 0.25, willow = !ring && Math.random() < 0.35;
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + Math.random() * 0.1, v = v0 * (ring ? 1 : Math.sqrt(0.12 + 0.88 * Math.random())); S.push({ x: X, y: Y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: willow ? 0.022 : 0.013, d: willow ? 0.972 : 0.965, l: 1, f: (willow ? 0.0085 : 0.0125) * (0.8 + Math.random() * 0.5), c: Math.random() < 0.3 ? c[0] : c[1], w: scene ? 1.3 : 2 }); }
+  };
+  const rocket = () => { const sc = scene ? 0.62 * k : Math.min(3, Math.max(1.5, W / 480)), X = scene ? (470 + Math.random() * 235 - 441) * k : W * (0.12 + Math.random() * 0.76), Y = scene ? (102 + Math.random() * 72 - 62) * k : H * (0.12 + Math.random() * 0.33), y0 = scene ? 230 * k : H, t = 46; S.push({ x: X + (Math.random() - 0.5) * 16, y: y0, vx: 0, vy: -(y0 - Y) / t, g: 0, d: 1, l: 1, f: 1 / t, c: '#FFE2A6', w: 1.2, up: () => burst(X, Y, FWC[Math.floor(Math.random() * FWC.length)], sc) }); };
+  const step = t => {
+    raf = 0; if (!cv.isConnected) return;
+    const dt = last ? Math.min(2.5, (t - last) / 16.7) : 1; last = t;
+    x.save(); if (scene) clip();
+    x.globalCompositeOperation = 'destination-out'; x.fillStyle = `rgba(0,0,0,${1 - Math.pow(0.9, dt)})`; x.fillRect(0, 0, W, H);
+    x.globalCompositeOperation = 'lighter'; x.lineCap = 'round';
+    const N = [];
+    for (const p of S) {
+      const ox = p.x, oy = p.y, dr = Math.pow(p.d, dt); p.vx *= dr; p.vy = p.vy * dr + p.g * dt * (scene ? 1 : 2); p.x += p.vx * dt; p.y += p.vy * dt; p.l -= p.f * dt;
+      if (p.l <= 0) { if (p.up) p.up(); continue; }
+      x.globalAlpha = p.up ? 0.55 : Math.min(1, p.l * 1.5) * (p.l < 0.35 ? 0.45 + Math.random() * 0.55 : 1); x.strokeStyle = p.c; x.lineWidth = p.w; x.beginPath(); x.moveTo(ox, oy); x.lineTo(p.x, p.y); x.stroke(); N.push(p);
+    }
+    S = N; x.restore();
+    if (S.length) raf = requestAnimationFrame(step); else { last = 0; x.clearRect(0, 0, W, H); if (end && Date.now() > end) cv.remove(); }
+  };
+  const fire = n => { if (!cv.isConnected || document.hidden) return; if (!S.length) size(); for (let i = 0; i < n; i++) setTimeout(() => { rocket(); if (!raf) raf = requestAnimationFrame(step); }, i * 260); };
+  return {
+    loop() { const go = () => { if (!cv.isConnected) return; if (window.scrollY < 420) fire(1 + Math.floor(Math.random() * 2.4)); tm = setTimeout(go, 2600 + Math.random() * 3400); }; tm = setTimeout(go, 700); },
+    show(ms) { end = Date.now() + ms; const go = () => { if (Date.now() > end - 1200) return; fire(2); tm = setTimeout(go, 620); }; go(); },
+    stop() { clearTimeout(tm); cancelAnimationFrame(raf); raf = 0; S = []; },
+  };
+}
+function nyCheer(ms) {
+  if (calm() || document.querySelector('.fwfull')) return;
+  const c = document.createElement('canvas'); c.className = 'fwfull'; c.setAttribute('aria-hidden', 'true'); document.body.appendChild(c);
+  fireworks(c, false).show(ms); setTimeout(() => c.remove(), ms + 4000);
 }
 /* снег: дальние мелкие снежинки, ближние крупные и мягкие, лёгкий ветер */
 function snowStart(cv) {
@@ -1636,7 +1711,6 @@ function snowStart(cv) {
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0);
     const n = Math.round(Math.min(110, Math.max(30, W * H / 14000)));
     while (F.length < n) F.push(mk(true)); F.length = n;
-    garlandBuild();
     if (reduce) frame(0);
   };
   const frame = () => { x.clearRect(0, 0, W, H); for (const f of F) { x.globalAlpha = f.a; const d = f.r * 2; x.drawImage(sp, f.x - d, f.y - d, d * 2, d * 2); } x.globalAlpha = 1; };
