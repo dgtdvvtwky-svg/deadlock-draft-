@@ -738,6 +738,7 @@ function homeView() {
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
 /* ближайшая кастомка: обратный отсчёт на главной */
+const tzNote = t => (new Date(t).getTimezoneOffset() === -180 ? '' : ' (ваше время)');
 let NEXT = null, hoff = 0, nextKey = '';
 function nextGame(rs) {
   const now = Date.now() + hoff;
@@ -752,7 +753,7 @@ function paintNext() {
   const k = r.code + ':' + r.n + ':' + r.startAt + ':' + (left > 0 ? 1 : 0);
   if (k !== nextKey) {
     nextKey = k;
-    const when = r.startAt ? new Date(r.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+    const when = r.startAt ? new Date(r.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + tzNote(r.startAt) : '';
     const mine = r.n >= r.size ? `записано ${r.n}, основной состав ${r.size} собран, дальше запасные` : `записано ${r.n} из ${r.size}`;
     el.innerHTML = `<div class="nch"><span class="eyebrow">${r.startAt ? (left > 0 ? 'Открыта запись на кастомку' : 'Кастомка начинается') : 'Открыта запись на кастомку'}</span>
       <span class="ncm">${when ? `<b>${esc(when)}</b> · ` : ''}хост ${esc(r.hostNick)} · ${mine}</span></div>
@@ -766,7 +767,7 @@ async function loadList() {
   const el = $('rlist'); if (!el || view !== 'home') return;
   if (j.error) { el.innerHTML = `<span class="mu sm">${esc(j.error)}</span>`; return; }
   const rs = Array.isArray(j.rooms) ? j.rooms : [];
-  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : ''}${r.status === 'reg' && r.n ? ' · записано ' + Number(r.n) : ''}</span></span><span class="st">${esc(ST[r.status] || '')} · ${esc(ago(r.createdAt))}</span></a>`).join('')
+  el.innerHTML = rs.length ? rs.map(r => `<a class="btn rrow" href="/r/${esc(r.code)}" data-link><b>#${esc(r.code)}</b><span>${esc(r.names && r.names.A)} vs ${esc(r.names && r.names.B)}<br><span class="mu sm">хост ${esc(r.hostNick)}${r.viewers ? ' · в комнате ' + Number(r.viewers) : ''}${r.imm ? ' · Immortal Draft' : ''}${r.startAt ? ' · игра ' + esc(new Date(r.startAt).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + tzNote(r.startAt)) : ''}${r.status === 'reg' && r.n ? ' · записано ' + Number(r.n) : ''}</span></span><span class="st">${esc(ST[r.status] || '')} · ${esc(ago(r.createdAt))}</span></a>`).join('')
     : `<div class="empty"><span class="eico" aria-hidden="true">${DOOR}</span><span>Пока ни одной открытой комнаты.</span><button class="link" data-a="create">Создать первую →</button></div>`;
   hoff = Number(j.now) ? Number(j.now) - Date.now() : 0; NEXT = nextGame(rs); paintNext(); dialPaint();
   const n = rs.length, c = $('rcnt'), o = $('nopen');
