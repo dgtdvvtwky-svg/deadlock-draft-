@@ -616,7 +616,7 @@ a.chipme{color:inherit;text-decoration:none;border-radius:999px;transition:backg
 .favc{position:relative;display:block;border-radius:16px;overflow:hidden;color:inherit;text-decoration:none;background:rgba(255,255,255,.03);box-shadow:0 0 0 1px rgba(217,178,106,.18);transition:box-shadow .15s,transform .15s}
 .favc:hover{box-shadow:0 0 0 1px rgba(217,178,106,.6),0 10px 28px rgba(0,0,0,.35);transform:translateY(-2px)}
 .em.fc{width:100%;height:auto;aspect-ratio:16/10;max-height:210px;border-radius:0;font-size:44px}.em.fc img{object-position:50% 20%}
-.favb{position:absolute;left:0;right:0;bottom:0;display:grid;gap:2px;padding:28px 12px 10px;background:linear-gradient(transparent,rgba(10,14,13,.92) 45%)}.favb b{font:400 21px var(--serif)}
+.favb{display:grid;gap:2px}.favb b{font:400 21px var(--serif)}
 .favsel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:12px 0}
 @media(max-width:760px){.stiles{grid-template-columns:1fr 1fr}.lhead.st,.lrow.st{grid-template-columns:24px minmax(0,1fr) 38px 46px 38px}.lhead.st>:nth-child(n+6),.lrow.st>:nth-child(n+6){display:none}
 .mrow.st{grid-template-columns:minmax(0,1fr) auto}.mrow.st .mhs{grid-column:1/-1}.mrow.st .mvpn{grid-column:1/-1}
@@ -838,3 +838,25 @@ body.ny .stepsb li.now span{background:radial-gradient(circle at 40% 34%,#ffd0cb
 @media(max-width:520px){.mhead,.mprow{grid-template-columns:minmax(0,1fr) 72px 40px 40px;column-gap:7px}}
 @media(min-width:701px) and (max-width:800px){.who{flex:0 1 auto;min-width:0}.chipme{flex:0 1 auto;min-width:46px;text-overflow:ellipsis}}
 @media(min-width:701px) and (max-width:1100px){.nhero{grid-template-columns:min(340px,38%) minmax(0,1fr)}.bt{width:min(344px,100%)}}
+/* v46: герои в профиле целиком, без обрезки: портрет слева, цифры справа */
+.favg{gap:14px}
+.favc{display:grid;grid-template-columns:clamp(104px,36%,132px) minmax(0,1fr);border-radius:16px;background:rgba(8,12,11,.34);box-shadow:inset 0 0 0 1px var(--line)}
+.em.fc{aspect-ratio:28/38;height:100%;max-height:none;border-radius:0;font-size:34px}.em.fc img{object-position:50% 50%}
+.favb,.favc .favb{position:static;align-content:center;gap:5px;padding:12px 16px;background:none}
+.favb b,.favc .favb b{font-size:25px;line-height:1.1}.favb>span:nth-child(2):not(.mu){white-space:nowrap}
+@media(min-width:761px) and (max-width:1000px){.favc{grid-template-columns:92px minmax(0,1fr)}.favc .favb{padding:10px 12px}.favc .favb b{font-size:22px}.favc .favb .sm{font-size:13.5px;line-height:1.35}}
+/* подложка как свет лампы: тёмные герои вроде Haze не сливаются с фоном */
+#sv .em{background:radial-gradient(100% 78% at 50% 40%,color-mix(in srgb,var(--c) 22%,#cdb684),color-mix(in srgb,var(--c) 24%,#5f6c53) 55%,color-mix(in srgb,var(--c) 14%,#22322b) 100%)}
+:is(.ptop,.gm,.hsr) .em{width:40px;height:40px;border-radius:10px;box-shadow:0 0 0 1px rgba(217,178,106,.28)}
+.ptop{gap:8px}
+/* галочки в цветах сайта */
+.chk input[type=checkbox]{-webkit-appearance:none;appearance:none;flex:none;width:22px;height:22px;margin:0;padding:0;border:1.5px solid rgba(217,178,106,.6);border-radius:7px;background:transparent center/14px no-repeat;cursor:pointer;transition:background-color .15s,border-color .15s}
+.chk:hover input[type=checkbox]{border-color:var(--gold-2)}
+.chk input[type=checkbox]:checked{border-color:var(--accent);background-color:var(--accent);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%2317130a' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 7.4l3 3 6-6.6'/%3E%3C/svg%3E")}
+.chk input[type=checkbox]:focus-visible{outline:2px solid var(--gold-2);outline-offset:2px;box-shadow:none}
+.chk input[type=checkbox]:disabled{opacity:.45;cursor:default}
+@media(max-width:760px){
+ .favg{gap:8px}.favc{grid-template-columns:minmax(0,1fr);align-content:start}
+ .em.fc{height:auto}.favb,.favc .favb{padding:8px 9px 10px;gap:2px;align-content:start}.favb b,.favc .favb b{font-size:19px}
+}
+@media(max-width:480px){.favb>span{font-size:13.5px}.ptop .em{width:34px;height:34px}.ptop{gap:6px 8px}.ptop .th{gap:6px}}
