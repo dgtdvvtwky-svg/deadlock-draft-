@@ -804,7 +804,7 @@ body.ny .step:nth-child(3) b{background:radial-gradient(circle at 34% 28%,#b9f5d
 body.ny .step:nth-child(4) b{background:radial-gradient(circle at 34% 28%,#fff 0,#cdd5da 42%,#5f6c75 100%);color:#14100a}
 body.ny .stepsb li.past span{background:radial-gradient(circle at 40% 34%,#fff7dd,#f0c25e 58%,#9a6a1c);color:#2b1c05;box-shadow:0 1px 8px rgba(240,194,94,.45)}
 body.ny .stepsb li.now span{background:radial-gradient(circle at 40% 34%,#ffd0cb,#d22c40 55%,#6d0a1a);color:#fff;box-shadow:0 1px 9px rgba(226,54,74,.5)}
-@media(max-width:1100px){.nytree{left:14%}}
+@media(max-width:1100px){.nytree{left:31%}}
 @media(max-width:700px){
  body.ny .garland,body.ny .garland::after{background-size:364px 105px}
  body.ny .bt{margin:38px 0 0}
