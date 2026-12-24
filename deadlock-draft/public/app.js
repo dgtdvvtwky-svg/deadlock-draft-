@@ -202,8 +202,9 @@ function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().l
 function cameIn(cd) { const t = 'Освободилось место: вы в игре'; toast(t); if (!muted) beep(); notify(t, 'Комната #' + cd + ' на QissMe Customs', 'in' + cd); }
 let benchWas = null;
 function benchAlert() {
-  const p = room && Array.isArray(room.pool) ? room.pool.find(x => x.uid === me.uid) : null, now = p ? p.bench || 0 : null, was = benchWas;
-  benchWas = { code, n: now };
+  const p = room && Array.isArray(room.pool) ? room.pool.find(x => x.uid === me.uid) : null, now = p ? p.bench || 0 : null, was = benchWas, cap = ['A', 'B'].find(isCap) || '';
+  benchWas = { code, n: now, cap };
+  if (was && was.code === code && !was.cap && cap && room.status !== 'gather') { toast('Теперь вы капитан команды ' + tname(cap)); if (!muted) beep(); }
   if (!was || was.code !== code || was.n === null || now === null || room.status === 'reg') return;
   if (was.n > 0 && !now) cameIn(code);
   else if (!was.n && now) toast(`Ваше место занял следующий. Вы ${now}-й в запасе`);
@@ -908,7 +909,8 @@ function seatHTML(t) {
     return `<div class="pl">${avatar(cp, 's')}<span>Капитан: ${pnick(cp)}${strB(cp.acc, true)}${mine ? ' (вы)' : ''}</span></div>${heroPool(cp.acc)}${(mine || isHost()) && room.status !== 'done' ? `<button class="small ghost" data-a="free" data-t="${t}">Освободить</button>` : ''}`;
   }
   if (room.imm && (room.status === 'gather' || room.status === 'reg')) return '<span class="mu">Капитана назначит сайт</span>';
-  return `<span class="mu">Место капитана свободно</span>${room.status !== 'done' ? `<button class="small" data-a="claim" data-t="${t}">Стать капитаном</button>` : ''}`;
+  const p = myP(), spare = room.mainSize && (p ? p.reserve : poolL().length >= room.mainSize); // запасной капитаном быть не может
+  return `<span class="mu">Место капитана свободно</span>${room.status !== 'done' && !spare ? `<button class="small" data-a="claim" data-t="${t}">Стать капитаном</button>` : ''}`;
 }
 function teamHTML(t) {
   const s = eseq(), A = acts(), cur = curStep(), on = (room.status === 'draft' && cur && cur[1] === t) || pcur() === t;
