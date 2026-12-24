@@ -85,14 +85,21 @@ function hostGate() {
 }
 /* ближайшая запись: полоса под шапкой на всех страницах */
 let NEXT = null, hoff = 0;
-function setNext(j) { if (Number(j.now)) hoff = Number(j.now) - Date.now(); if ('reg' in j) NEXT = j.reg; paintReg(); dialPaint(); }
-function paintReg() {
+function setNext(j) {
+  if (Number(j.now)) hoff = Number(j.now) - Date.now();
+  if ('reg' in j) { const was = NEXT; NEXT = j.reg; if (was && NEXT && was.code === NEXT.code && was.bench && NEXT.mine && !NEXT.bench && NEXT.status !== 'reg' && view !== 'room') cameIn(NEXT.code); }
+  paintReg(); dialPaint(); }
+/* Покет и круг не должны съезжать, когда под шапкой появляется полоса: сообщаем стилям, где начинается главная */
+function sceneFit() { const n = document.querySelector('.nhero'); if (n) document.body.style.setProperty('--ht', Math.round(n.getBoundingClientRect().top + window.scrollY) + 'px'); }
+window.addEventListener('resize', sceneFit);
+function paintReg() { paintRegBar(); sceneFit(); }
+function paintRegBar() {
   const r = NEXT; let el = $('regbar');
   if (!r || (view === 'room' && code === r.code)) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'regbar'; el.className = 'annbar regbar'; document.querySelector('body>.bar').insertAdjacentElement('afterend', el); }
-  const open = r.status === 'reg';
-  const h = `<span class="annt"><b>${!open ? 'Лобби открыто' : r.mine ? 'Вы записаны на кастомку' : 'Открыта запись на кастомку'}</b>${r.text ? `<span>${esc(r.text)}</span>` : ''}${r.startAt ? `<span>${esc(mskTxt(r.startAt) + yours(r.startAt))}</span>` : ''}<span class="mu">${r.n > r.size ? `записано ${r.n}, дальше запасные` : `${r.n} из ${r.size}`}</span></span>
-    <a class="btn small ${r.mine && open ? 'ghost' : 'pri'}" href="/r/${esc(r.code)}" data-link>${!open ? (r.mine && !r.ready ? 'Подтвердить готовность' : 'Зайти') : r.mine ? 'Открыть' : 'Записаться'}</a>`;
+  const open = r.status === 'reg', need = r.mine && !open && !r.ready;
+  const h = `<span class="annt"><b>${r.bench ? `Вы ${r.bench}-й в запасе` : r.mine ? (open ? 'Вы записаны на кастомку' : need ? 'Лобби открыто, подтвердите готовность' : 'Вы в игре') : open ? 'Открыта запись на кастомку' : 'Лобби открыто'}</b>${r.text ? `<span>${esc(r.text)}</span>` : ''}${r.startAt ? `<span>${esc(mskTxt(r.startAt) + yours(r.startAt))}</span>` : ''}<span class="mu">${r.bench && !open ? 'освободится место, и вы зайдёте автоматически' : r.n > r.size ? `${r.size} из ${r.size}, в запасе ${r.n - r.size}` : `${r.n} из ${r.size}`}</span></span>
+    <a class="btn small ${r.mine && open ? 'ghost' : 'pri'}" href="/r/${esc(r.code)}" data-link>${need ? (r.bench ? 'Я здесь' : 'Подтвердить готовность') : r.mine ? 'Открыть' : open ? 'Записаться' : 'Зайти'}</a>`;
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
 }
 const heroOffS = () => new Set((FLAGS && FLAGS.heroOff) || []);
@@ -108,7 +115,8 @@ function tplApply(t) {
   hPre = t.fmt || 'custom'; $('fmt').value = PRE[hPre] ? hPre : 'custom'; hSeq = Array.isArray(t.seq) && t.seq.length ? t.seq.slice() : hSeq; seqPaint(); hostGate();
 }
 /* объявление от админов: полоса под шапкой на всех страницах, можно скрыть */
-function paintAnn() {
+function paintAnn() { paintAnnBar(); sceneFit(); }
+function paintAnnBar() {
   const a = FLAGS && FLAGS.ann; let el = $('annbar');
   let hid = ''; try { hid = localStorage.getItem('annx') || ''; } catch (e) { /* нет хранилища */ }
   if (!a || !a.text || hid === String(a.at)) { if (el) el.remove(); return; }
@@ -190,6 +198,16 @@ function startFlash(m) { if (titleT) return; let on = false; titleT = setInterva
 document.addEventListener('visibilitychange', () => { if (!document.hidden) stopFlash(); });
 document.addEventListener('pointerdown', () => { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) { /* нет звука */ } }, { once: true });
 function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().length; if (room.status === 'pdraft' && canPick()) return 'p' + ppicks().length; const mp = myP(); if (rcLeft() && mp && !mp.ready && !teamOf(me.uid)) return 'r' + room.rc.at; return ''; }
+/* запасной зашёл в игру или уступил место: звук, уведомление и надпись */
+function cameIn(cd) { const t = 'Освободилось место: вы в игре'; toast(t); if (!muted) beep(); notify(t, 'Комната #' + cd + ' на QissMe Customs', 'in' + cd); }
+let benchWas = null;
+function benchAlert() {
+  const p = room && Array.isArray(room.pool) ? room.pool.find(x => x.uid === me.uid) : null, now = p ? p.bench || 0 : null, was = benchWas;
+  benchWas = { code, n: now };
+  if (!was || was.code !== code || was.n === null || now === null || room.status === 'reg') return;
+  if (was.n > 0 && !now) cameIn(code);
+  else if (!was.n && now) toast(`Ваше место занял следующий. Вы ${now}-й в запасе`);
+}
 /* уведомления браузера: ход, подтверждение готовности, напоминание о кастомке (пока сайт открыт хоть в одной вкладке) */
 const canNote = () => 'Notification' in window && Notification.permission === 'granted';
 function notify(t, body, tag) { if (!canNote()) return; try { const n = new Notification(t, { body, tag, icon: '/favicon.svg?v=4' }); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* телефон без поддержки */ } }
@@ -769,9 +787,9 @@ function homeView() {
    <div class="step"><b>2</b><span><strong>Капитаны набирают</strong>По очереди берут игроков, видно ранг и статистику.</span></div>
    <div class="step"><b>3</b><span><strong>Драфт героев</strong>Баны и пики по очереди, с таймером на ход.</span></div>
    <div class="step"><b>4</b><span><strong>Лобби 6 × 6</strong>Составы, код лобби и статистика матча с MVP.</span></div>
-  </div><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. Если задан запас времени, у каждой команды он свой на весь драфт (и выбор игроков, и героев): когда время хода кончилось, сначала тратится запас, и только когда кончился и он, сайт ходит сам. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
+  </div><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел или ушёл с сайта больше чем на 2 минуты, уступает место первому из запасных. Запасные — все, кто записался после первых 12: они ждут списком и заходят по порядку сами. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. Если задан запас времени, у каждой команды он свой на весь драфт (и выбор игроков, и героев): когда время хода кончилось, сначала тратится запас, и только когда кончился и он, сайт ходит сам. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
   </section>`;
-  $('fmt').value = hPre; seqPaint(); hostGate(); nyScene(); dialPaint(true);
+  $('fmt').value = hPre; seqPaint(); hostGate(); nyScene(); sceneFit(); dialPaint(true);
   fitTitle(); try { document.fonts.ready.then(fitTitle); } catch (e) { /* без шрифтов */ }
 }
 function seqPaint() { if (!$('seqv')) return; $('seqv').innerHTML = hSeq.length ? chips(hSeq) : '<span class="mu sm">Добавьте ходы кнопками ниже</span>'; $('seqi').textContent = seqInfo(hSeq); }
@@ -824,7 +842,7 @@ const myTeamT = () => (isCap('A') ? 'A' : isCap('B') ? 'B' : teamOf(me.uid));
 const pcard = uid => poolL().find(p => p.uid === uid) || ['A', 'B'].map(capOf).find(c => c && c.uid === uid) || null;
 const myP = () => poolL().find(p => p.uid === me.uid) || null;
 const pdPhase = () => room && (room.status === 'reg' || room.status === 'gather' || room.status === 'pdraft');
-const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); if (j.error) toast(j.error); else if (j.moved && /^[A-Z0-9]{4,6}$/.test(j.moved)) { toast('Здесь уже 12 игроков: вы записаны во вторую игру #' + j.moved); go('/r/' + j.moved); } return j; };
+const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); if (j.error) toast(j.error); return j; };
 
 function shell() {
   loadMeta();
@@ -869,8 +887,7 @@ function connect() {
     let d; try { d = JSON.parse(e.data); } catch (x) { return; }
     offset = (Number(d.serverNow) || Date.now()) - Date.now();
     room = d; note(''); first = false;
-    const mv = d.movedTo && d.movedTo[me.uid];
-    if (mv && /^[A-Z0-9]{4,6}$/.test(mv)) { toast('Освободилось место в основной игре: вы переведены в #' + mv); go('/r/' + mv); return; }
+    benchAlert();
     render();
   });
   es.addEventListener('deleted', () => { toast('Хост удалил комнату'); go('/'); });
@@ -920,7 +937,7 @@ const XO = t => (t === 'A' ? '✕' : t === 'B' ? '◯' : '');
 const botBtns = () => (me.admin && pdOn() ? `<button class="ghost small" data-a="bots" title="Тест: добить лобби ботами до 12 и занять пустые места капитанов. За ботов-капитанов ходит хост">+ Боты (тест)</button>${poolL().some(p => String(p.uid).startsWith('bot:')) ? '<button class="ghost small" data-a="unbots">Убрать ботов</button>' : ''}` : '');
 function rcHTML() {
   if (!rcLeft()) return '';
-  const pl = poolL().filter(p => !teamOf(p.uid)), ok = pl.filter(p => p.ready).length, mp = myP();
+  const pl = poolL().filter(p => !teamOf(p.uid) && !p.bench), ok = pl.filter(p => p.ready).length, mp = myP();
   return `<div class="rcbar"><span class="rct">Лобби открыто · подтвердили <b>${ok}</b> из ${pl.length}</span><span class="rcs" id="rcsec">${mmss(rcLeft())}</span>
     ${mp && !mp.ready && !teamOf(me.uid) ? '<button class="pri mfix" data-a="pready" data-v="1">Подтвердить готовность</button>' : mp ? '<span class="okc">Вы подтвердили</span>' : ''}
     <span class="mu sm">Кто не подтвердит, потеряет место.</span></div>`;
@@ -1061,12 +1078,12 @@ function turnHTML() {
      ${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="open">Открыть лобби</button>${botBtns()}</div>` : ''}`;
   }
   if (room.status === 'gather' && room.imm) {
-    const pl = poolL(), rd = pl.filter(p => p.ready && !p.reserve).length, ok = rd >= 3;
+    const pl = poolL().filter(p => !p.bench), rd = pl.filter(p => p.ready).length, ok = rd >= 3;
     return `<div class="wh"><span class="big">Immortal Draft</span><span class="mu">Готовы ${rd} из ${pl.length}.${ok ? '' : ' Нужно хотя бы 3 готовых игрока.'}</span></div>
      ${rcHTML()}${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button><button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Назначить капитанов и начать</button>${botBtns()}</div>` : ''}`;
   }
   if (room.status === 'gather') {
-    const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
+    const pl = poolL().filter(p => !p.bench), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
     return `<div class="wh"><span class="big">${rcLeft() ? 'Подтверждение готовности' : 'Сбор игроков'}</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Капитаны на местах.' : 'Нужны два капитана.'} Первым игрока выбирает ${esc(tname(F))}.</span></div>
      ${rcHTML()}${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button>${room.imm ? '' : '<button class="ghost" data-a="autocap" data-m="rand">Капитаны случайно</button><button class="ghost" data-a="autocap" data-m="rank">Капитаны по рангу</button>'}<button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button>${botBtns()}</div>` : ''}`;
   }
@@ -1187,24 +1204,23 @@ function topHeroes(acc) {
   return Object.entries(d.heroes).sort((a, b) => b[1].m - a[1].m).slice(0, 3).map(([id, s]) => { const h = H.find(x => x.heroId === Number(id)); return h ? `<span title="${esc(h.name)}: ${s.m} игр, ${pct(s.w, s.m)}%">${em(h, 'xs')}</span>` : ''; }).join('');
 }
 function poolHTML() {
-  const pl = poolL(), mine = myP(), able = canPick(), host = isHost();
+  const pl = poolL().filter(p => !p.bench), mine = myP(), able = canPick(), host = isHost(), full = room.mainSize && pl.length >= room.mainSize;
   const tier = p => { const d = sd(p.acc); return d && d.rank ? d.rank.tier * 10 + d.rank.sub : 0; };
   const grp = p => (teamOf(p.uid) ? 2 : p.ready ? 0 : 1);
   const list = pl.slice().sort((a, b) => grp(a) - grp(b) || tier(b) - tier(a) || (a.at || 0) - (b.at || 0));
   const rd = pl.filter(p => p.ready).length;
   const myTeam = teamOf(me.uid);
-  const pre = preReg(), resv = pl.filter(p => p.reserve);
-  let rn = 0; const resNo = new Map(pl.filter(p => p.reserve).sort((a, b) => (a.at || 0) - (b.at || 0)).map(p => [p.uid, ++rn]));
+  const pre = preReg();
   const ctl = !mine
-    ? `<button class="pri" data-a="pjoin">${pre ? 'Записаться на игру' : 'Записаться и подтвердить готовность'}</button>`
-    : pre && !myTeam ? `<span class="mu">${mine.reserve ? 'Вы сверх состава' : 'Вы записаны'}</span><button class="ghost small" data-a="pleave">Отписаться</button>`
+    ? `<button class="pri" data-a="pjoin">${full ? 'Записаться в запас' : 'Записаться и подтвердить готовность'}</button>`
+    : mine.bench ? ''
     : myTeam ? `<span class="mu">Вы в команде ${esc(tname(myTeam))}</span>`
     : `${mine.ready ? '<button class="rdy on" data-a="takstop" title="Вы уже готовы">Готов ✓</button>' : '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`;
   const rows = list.map(p => {
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc), t = teamOf(p.uid);
-    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.reserve ? `<span class="tag rs">Сверх состава ${resNo.get(p.uid) || ''}</span> ` : '') + (pre ? '<span class="mu">Записан</span>' : p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём подтверждения</span>' : '<span class="mu">Не готов</span>');
-    const action = !t && able && p.ready && !p.reserve ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
+    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём подтверждения</span>' : '<span class="mu">Не готов</span>');
+    const action = !t && able && p.ready ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
     const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '');
     const st = d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : '';
     return `<div class="prow ${t ? 'in' : p.ready ? '' : 'nr'}">
@@ -1213,34 +1229,48 @@ function poolHTML() {
       <div class="pst">${st}</div>
       <div class="pact">${status}${action}</div></div>`;
   }).join('');
-  const rl = c => (/^[A-Z0-9]{4,6}$/.test(String(c || '')) ? `<a href="/r/${esc(c)}" data-link>#${esc(c)}</a>` : '');
-  const par = [room && room.parent ? 'предыдущая игра ' + rl(room.parent) : '', room && room.alt ? 'следующая игра ' + rl(room.alt) : ''].filter(Boolean).join(' · ');
-  const sched = room && (room.startAt || pre) ? `<div class="note"><span>${room.gameNo > 1 ? `<b>Игра ${Number(room.gameNo)}</b> · ` : ''}${room.startAt ? `${pre || room.startAt > Date.now() ? 'Начало' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b>` : 'Запись на игру'} · записано ${Math.min(pl.length, room.mainSize || 12)}/${room.mainSize || 12}${resv.length ? ' · сверх состава ' + resv.length : ''}${par ? ' · параллельно: ' + par : ''}</span></div>` : '';
-  return `<div class="card pool">${sched}<div class="poolhead"><h2>${pre ? `Записались: ${pl.length}` : `Игроки в лобби: ${pl.length} · готовы: ${rd}`}</h2><div class="btns">${ctl}</div></div>
+  const sched = room.startAt && room.startAt > Date.now() + offset ? `<div class="note"><span>Начало: <b>${esc(whenTxt(room.startAt))}</b></span></div>` : '';
+  return `<div class="card pool">${sched}<div class="poolhead"><h2>${`Игроки: ${pl.length}${room.mainSize ? ' из ' + room.mainSize : ''} · готовы: ${rd}`}</h2><div class="btns">${ctl}</div></div>
     ${pl.length ? `<div class="plist">${rows}</div>` : '<p class="mu">Пока никто не записался</p>'}</div>`;
 }
-/* ---------- отдельная регистрация: без команд и драфта, лобби создаёт хост ---------- */
+/* ---------- запасные: готовый список по порядку. Место освободилось — первый из него заходит сам ---------- */
+let outArm = 0, benchKey = '';
+function benchHTML() {
+  if (!room.mainSize || room.status === 'reg') return '';
+  const L = poolL().filter(p => p.bench).sort((x, y) => x.bench - y.bench), mine = myP(), host = isHost(), teams = !['gather', 'pdraft'].includes(room.status), my = teamOf(me.uid);
+  const ctl = mine && mine.bench ? `${mine.ready ? `<span class="regok">Вы ${mine.bench}-й ✓</span>` : '<button class="pri" data-a="pready" data-v="1">Я здесь</button>'}<button class="ghost small" data-a="pleave">Выйти из списка</button>`
+    : !mine && teams ? '<button class="small" data-a="pjoin">Записаться в запас</button>'
+    : my && teams && room.nextUp ? `<button class="ghost small" data-a="outme">${outArm > Date.now() ? `Точно? Вместо вас зайдёт ${esc(room.nextUp)}` : 'Не смогу играть'}</button>` : '';
+  if (!L.length && !ctl) return '';
+  const sub = host && teams && L.length ? (room.nextUp ? `<div class="subrow"><select id="subw" aria-label="Кого заменить"><option value="">Кого заменить…</option>${['A', 'B'].map(t => `<optgroup label="${esc(tname(t))}">${teamUids(t).map(u => pcard(u)).filter(Boolean).map(p => `<option value="${esc(p.uid)}">${esc(p.nick)}</option>`).join('')}</optgroup>`).join('')}</select><button class="small" data-a="subgo">Заменить на ${esc(room.nextUp)}</button></div>` : '<p class="mu">Сейчас никто из запасных не на месте.</p>') : '';
+  return `<section class="card bench"><div class="poolhead"><h2>Запасные: ${L.length}</h2><div class="btns">${ctl}</div></div>
+    ${L.length ? `<ol class="bnl">${L.map(p => { if (p.acc) loadStats(p.acc); return `<li${p.uid === me.uid ? ' class="me"' : ''}><span class="rgn">${p.bench}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span><span class="rgnm">${nickB(p)}${p.note ? ` <span class="pnote">${esc(p.note)}</span>` : ''}</span><span class="prk">${p.acc ? rankHTML(p.acc) || '' : ''}</span><span class="${p.ready && p.online ? 'okc' : 'mu'}">${!p.online ? 'отошёл' : p.ready ? 'на месте' : 'не подтвердил'}</span>${host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '<span></span>'}</li>`; }).join('')}</ol>` : '<p class="mu">Пока никого</p>'}${sub}</section>`;
+}
+function benchPaint() {
+  let el = $('benchC'); if (!el) { el = document.createElement('div'); el.id = 'benchC'; $('board').insertAdjacentElement('afterend', el); benchKey = ''; }
+  const x = benchHTML(); if (x !== benchKey) { benchKey = x; el.innerHTML = x; } el.hidden = !x;
+}
+/* ---------- запись: без команд и драфта, лобби создаёт хост ---------- */
 let regDelArm = 0;
 function regHTML() {
   const pl = poolL().slice().sort((a, b) => (a.at || 0) - (b.at || 0)), mine = myP(), host = isHost(), M = room.mainSize || 12;
-  const games = Math.floor(pl.length / M), spare = pl.length - Math.max(1, games) * M;
+  const spare = Math.max(0, pl.length - M);
   const st = room.startAt || 0, soon = st ? inTxt(st) : '';
   const gd = t => new Date(t).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const gcal = room.startAt ? 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Кастомка Deadlock · QissMe Customs') + '&dates=' + gd(room.startAt) + '/' + gd(room.startAt + 2 * 3600e3) + '&details=' + encodeURIComponent(location.origin + '/r/' + code) : '';
   const cal = room.startAt && room.startAt > Date.now() + offset ? `<div class="regcal"><a class="btn small ghost" href="/api/rooms/${esc(code)}.ics">Добавить в календарь</a><a class="btn small ghost" href="${esc(gcal)}" target="_blank" rel="noopener">Google Календарь</a>${'Notification' in window ? `<button class="small ${remGet()[code] ? 'pri' : 'ghost'}" data-a="remind">${remGet()[code] ? 'Напомню за 10 минут ✓' : 'Напомнить за 10 минут'}</button>` : ''}</div>` : '';
   const me1 = !mine
-    ? '<button class="pri big mfix" data-a="pjoin">Записаться</button>'
-    : `<span class="regok">Вы записаны ✓</span><button class="ghost small" data-a="pleave">Отписаться</button><label class="rgnote"><input id="pnote" maxlength="40" autocomplete="off" aria-label="Пожелания: роль или герои" placeholder="Роль или герои: саппорт, Виндикта" value="${esc(mine.note || '')}"></label>`;
+    ? '<button class="pri big mfix" data-a="pjoin">' + (pl.length >= M ? 'Записаться в запас' : 'Записаться') + '</button>'
+    : `<span class="regok">${mine.bench ? `Вы ${mine.bench}-й в запасе ✓` : 'Вы записаны ✓'}</span><button class="ghost small" data-a="pleave">Отписаться</button><label class="rgnote"><input id="pnote" maxlength="40" autocomplete="off" aria-label="Пожелания: роль или герои" placeholder="Роль или герои: саппорт, Виндикта" value="${esc(mine.note || '')}"></label>`;
   const hostBox = host ? `<div class="reghost"><div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button><button class="ghost small" data-a="reglist" ${pl.length ? '' : 'disabled'}>Скопировать список для Discord</button>${FLAGS.tg && !room.tg && st ? '<button class="ghost small" data-a="tgsend">Отправить в Telegram</button>' : ''}${botBtns()}<button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно отменить?' : 'Отменить запись'}</button></div></div>` : '';
   let rows = '', n = 0;
   for (const p of pl) {
-    const g = Math.floor(n / M);
-    if (n % M === 0) rows += `<div class="rgsep">${g < Math.max(1, games) ? (games > 1 ? `Игра ${g + 1}` : 'Основной состав') : 'Запасные'}</div>`;
+    if (!n || n === M) rows += `<div class="rgsep">${n ? 'Запасные' : 'Основной состав'}</div>`;
     n++;
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc);
     const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '');
-    rows += `<div class="rgrow"><span class="rgn">${n}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span>
+    rows += `<div class="rgrow"><span class="rgn">${n > M ? n - M : n}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span>
       <span class="rgnm">${nm}${p.uid === me.uid ? ' <span class="mu sm">вы</span>' : ''}</span>
       <span class="prk">${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</span>
       <span class="pst">${d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : ''}<span class="tops">${topHeroes(p.acc)}</span></span>
@@ -1248,7 +1278,7 @@ function regHTML() {
   }
   return `<section class="card regpage">
     <div class="reghead"><div><h1>${st ? esc(mskTxt(st)) : esc(room.hostNick) + ' собирает игру'}</h1>
-      <div class="regmeta"><span>Записано: <b>${pl.length}</b>${pl.length <= M ? ` из ${M}` : ` · игр: ${games}${spare > 0 ? ` · запасных: ${spare}` : ''}`}</span>${soon ? `<span>${esc(soon + yours(st))}</span>` : yours(st) && st ? `<span>${esc(yours(st).trim())}</span>` : ''}<span>Хост: <b>${esc(room.hostNick)}</b></span>${room.tg ? '<span>Карточка в Telegram отправлена</span>' : ''}</div>${room.text ? `<p class="regtext">${esc(room.text)}</p>` : ''}</div>
+      <div class="regmeta"><span>Записано: <b>${Math.min(pl.length, M)}</b> из ${M}${spare ? ` · в запасе: <b>${spare}</b>` : ''}</span>${soon ? `<span>${esc(soon + yours(st))}</span>` : yours(st) && st ? `<span>${esc(yours(st).trim())}</span>` : ''}<span>Хост: <b>${esc(room.hostNick)}</b></span>${room.tg ? '<span>Карточка в Telegram отправлена</span>' : ''}</div>${room.text ? `<p class="regtext">${esc(room.text)}</p>` : ''}</div>
       <div class="regme">${me1}</div>${cal}</div>
     ${hostBox}
     ${pl.length ? `<div class="rglist">${rows}</div>` : '<div class="empty"><span>Пока никто не записался</span></div>'}
@@ -1267,6 +1297,7 @@ function stepsHTML() {
   else if (S === 'pdraft') h = canPick() ? 'Ваш ход: выберите игрока в свою команду.' : 'Капитаны по очереди выбирают игроков.';
   else if (S === 'wait') h = host ? 'Нажмите «Начать драфт», когда все готовы.' : 'Скоро начнётся драфт героев.';
   else if (S === 'draft') h = room.paused ? 'Драфт на паузе.' : canAct() ? 'Ваш ход: выберите героя и подтвердите.' : 'Идёт драфт героев.';
+  if (mp && mp.bench && S !== 'reg') h = `Вы ${mp.bench}-й в запасе. ${mp.ready ? 'Освободится место, и вы зайдёте автоматически.' : 'Подтвердите, что вы здесь.'}`;
   else if (S === 'done') h = 'Нажмите «Это я» у своего героя и заходите по коду.';
   return `<nav class="stepsb" aria-label="Этапы комнаты"><ol>${L.map((x, i) => `<li class="${i < ci ? 'past' : i === ci ? 'now' : ''}"${i === ci ? ' aria-current="step"' : ''}><span>${i + 1}</span>${x[1]}</li>`).join('')}</ol><p class="stepsh${/^Ваш ход|Подтвердите/.test(h) ? ' me' : ''}">${h}</p></nav>`;
 }
@@ -1292,8 +1323,8 @@ function regList() {
   const pl = poolL().slice().sort((a, b) => (a.at || 0) - (b.at || 0)), M = room.mainSize || 12;
   const out = [`Запись на кастомку #${code}${room.startAt ? ' · ' + mskTxt(room.startAt) : ''}`];
   pl.forEach((p, i) => {
-    if (i % M === 0) out.push('', i < Math.max(1, Math.floor(pl.length / M)) * M ? (pl.length > M ? `Игра ${i / M + 1}:` : 'Основной состав:') : 'Запасные:');
-    out.push(`${i + 1}. ${p.nick}${p.note ? ' (' + p.note + ')' : ''}`);
+    if (!i || i === M) out.push('', i ? 'Запасные:' : 'Основной состав:');
+    out.push(`${i >= M ? i - M + 1 : i + 1}. ${p.nick}${p.note ? ' (' + p.note + ')' : ''}`);
   });
   out.push('', 'Записаться: ' + location.origin + '/r/' + code);
   return out.join('\n');
@@ -1319,7 +1350,7 @@ function render() {
   const ph = pairsHTML(); if ($('pairsC').innerHTML !== ph) $('pairsC').innerHTML = ph; $('pairsC').hidden = !ph;
   if (ph && room.pairs) { const k = code + ':' + room.pairs.n; if (pairsSeen !== k) { pairsSeen = k; if (Date.now() + offset - room.pairs.at < 15e3) { const el = $('pairsC').firstElementChild; if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); } } } }
   const isReg = room.status === 'reg';
-  $('regC').hidden = !isReg; B.hidden = isReg;
+  $('regC').hidden = !isReg; B.hidden = isReg; benchPaint();
   if (isReg) { $('regC').innerHTML = regHTML(); return; }
   $('tA').innerHTML = teamHTML('A'); $('tB').innerHTML = teamHTML('B');
   const done = room.status === 'done';
@@ -1505,6 +1536,8 @@ document.addEventListener('click', async e => {
   else if (a === 'tsclose') closeTakStop();
   else if (a === 'pready') { closeTakStop(); if (await needNick()) act({ type: 'pready', ready: b.dataset.v === '1' }); }
   else if (a === 'pleave') act({ type: 'leave' });
+  else if (a === 'outme') { if (outArm > Date.now()) { outArm = 0; const j = await act({ type: 'leave' }); if (!j.error) toast('Вы вышли, вместо вас зашёл запасной'); } else { outArm = Date.now() + 5000; benchPaint(); setTimeout(() => { if (view === 'room' && room) benchPaint(); }, 5100); } }
+  else if (a === 'subgo') { const u = $('subw').value; if (!u) { toast('Выберите, кого заменить'); return; } const who = $('subw').selectedOptions[0].text, nx = room.nextUp, j = await act({ type: 'sub', uid: u }); if (!j.error) toast(`${nx} играет вместо ${who}`); }
   else if (a === 'kick') act({ type: 'kick', uid: b.dataset.u });
   else if (a === 'ppick') act({ type: 'ppick', uid: b.dataset.u, step: ppicks().length });
   else if (a === 'lock') lock(sel);
@@ -1595,7 +1628,7 @@ window.addEventListener('popstate', route);
 (async () => {
   const [m, h] = await Promise.all([api('/api/me'), api('/api/heroes')]);
   if (m.user) me = m.user;
-  loadFlags(); setInterval(loadFlags, 60e3);
+  loadFlags(); setInterval(loadFlags, 60e3); setInterval(() => { if (NEXT && NEXT.mine && view !== 'room') loadFlags(); }, 15e3);
   try { if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {}); } catch (e) { /* без установки */ }
   if (me.admin) { syncAdmin(); roomsRestore(false).then(() => setInterval(roomsBackup, 45e3)); }
   H = (Array.isArray(h.heroes) ? h.heroes : []).map(x => ({ ...x, i: inits(x.name) })).sort((a, b) => a.name.replace(/^The /, '').localeCompare(b.name.replace(/^The /, '')));
@@ -1656,29 +1689,56 @@ function gameTarget() {
   if (now >= at + (24 - GAME_HOUR) * 3600e3) at += WEEK;
   return { at, left: at - now };
 }
-function dialSVG(p, ball) {
-  const P = (r, a) => { const t = (a - 90) * Math.PI / 180; return (200 + r * Math.cos(t)).toFixed(1) + ' ' + (200 + r * Math.sin(t)).toFixed(1); };
-  const N = 28, st = 360 / N; let rays = '', on = '', off = '';
-  for (let i = 0; i < 56; i++) { const a = i * 360 / 56; rays += `M${P(i % 8 ? 153 : 144, a)}L${P(163, a)}`; }
-  for (let i = 0; i < N; i++) { const a = i * st + 1.8, b = (i + 1) * st - 1.8, d = `M${P(176.5, a)}A176.5 176.5 0 0 1 ${P(176.5, b)}`; if (i < Math.round(p * N)) on += d; else off += d; }
-  const [bx, by] = P(176.5, p * 360).split(' ');
-  return `<defs><radialGradient id="dlb"><stop offset="0" stop-color="#070d0b" stop-opacity=".88"/><stop offset=".72" stop-color="#070d0b" stop-opacity=".72"/><stop offset="1" stop-color="#070d0b" stop-opacity=".2"/></radialGradient>
-    <radialGradient id="dlr" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="${ball ? '#ffb3ae' : '#fff6da'}"/><stop offset=".35" stop-color="${ball ? '#c01f33' : '#e2bb6c'}"/><stop offset="1" stop-color="${ball ? '#4a0512' : '#7c5518'}"/></radialGradient></defs>
-    <circle cx="200" cy="200" r="192" fill="url(#dlb)"/><circle cx="200" cy="200" r="191" class="dl1"/><circle cx="200" cy="200" r="163" class="dl0"/><path d="${rays}" class="dl0"/><path d="${off}" class="dloff"/><path d="${on}" class="dlon"/>
-    <g transform="translate(${bx} ${by})"><circle r="11.5" fill="url(#dlr)" stroke="#f3e2b8" stroke-width="1.4"/><ellipse cx="-3.6" cy="-4.2" rx="2.6" ry="1.7" fill="#fff" opacity=".85" transform="rotate(-35)"/></g>`;
+/* Часы: латунный механизм в духе ар-деко. Двадцать восемь пластин — неделя по шесть часов, прошедшие заряжены зелёным светом, его несёт огонёк */
+function dialSVG(p) {
+  const P = (r, d) => { const t = (d - 90) * Math.PI / 180; return (200 + r * Math.cos(t)).toFixed(1) + ' ' + (200 + r * Math.sin(t)).toFixed(1); };
+  const W = (r1, r2, x, y, k = 0) => `M${P(r2, x)}A${r2} ${r2} 0 0 1 ${P(r2, y)}L${P(r1, y - k)}A${r1} ${r1} 0 0 0 ${P(r1, x + k)}Z`; // пластина между двумя радиусами
+  const N = 28, st = 360 / N, lit = Math.round(p * N), D = [0, 1, 2, 3, 4, 5, 6].map(n => n * 360 / 7);
+  let on = '', off = '', rays = '', tick = '', crown = '', groove = '', studs = '', sig = '';
+  for (let n = 0; n < N; n++) { const d = W(160.5, 175, n * st + 1.5, (n + 1) * st - 1.5, .25); if (n < lit) on += `<path d="${d}" opacity="${(.38 + .62 * (n + 1) / lit).toFixed(2)}"/>`; else off += d; }
+  for (let n = 0; n < 36; n += 2) rays += W(30, 152, n * 10, n * 10 + 10);
+  for (let n = 0; n < 84; n++) if (n % 12) tick += `M${P(n % 3 ? 150.5 : 147, n * 360 / 84)}L${P(154, n * 360 / 84)}`;
+  // корона: длинные и короткие лучи, как на шпилях того времени; по бокам — сложенные крылья
+  const ray = (d, h, w) => { crown += `M${P(188, d - w)}L${P(190 + h * .72, d - w * .55)}L${P(190 + h, d)}L${P(190 + h * .72, d + w * .55)}L${P(188, d + w)}Z`; groove += `M${P(192, d)}L${P(188 + h, d)}`; };
+  [[0, 36, 3.1], [6, 19, 2.6], [11.6, 28, 2.8], [17.2, 15, 2.4], [22.4, 21, 2.5], [27.4, 11, 2.2], [31.8, 14, 2.1], [35.8, 7, 1.8]].forEach(([d, h, w], n) => { ray(d, h, w); if (n) ray(-d, h, w); });
+  for (const s of [-1, 1]) for (let n = 0; n < 4; n++) { const y = 200 + (n - 1.5) * 9.5, h = [15, 24, 24, 15][n], x = 200 + s * 190; crown += `M${x} ${y - 3.4}L${x + s * h} ${y - 1.6}L${x + s * (h + 4)} ${y}L${x + s * h} ${y + 1.6}L${x} ${y + 3.4}Z`; }
+  for (const d of D) studs += `<path transform="translate(${P(183.5, d)}) rotate(${d})" d="M0-7.5L5 0 0 7.5-5 0Z"/>`;
+  // знаки между днями: простые фигуры, как гравировка
+  const eye = 'M-7 0Q0-7 7 0 0 7-7 0M-2 0A2 2 0 1 0 2 0A2 2 0 1 0-2 0', tri = 'M-6 4.5L0-6 6 4.5ZM-3.4 1H3.4', G = [tri, '', '', eye, '', '', tri];
+  D.forEach((d, n) => { if (![0, 3, 6].includes(n)) return; const m = d + 360 / 14; // только там, где нет текста
+    sig += `<path transform="translate(${P(141, m)}) rotate(${m.toFixed(1)})" d="${G[n]}"/>`; });
+  const o = p * 360, tail = Math.min(o, 34), T = (r, w) => `M${P(r, o)}A${r} ${r} 0 0 0 ${P(r + w, o - tail)}`;
+  return `<defs>
+    <radialGradient id="dlb"><stop offset="0" stop-color="#0b1512" stop-opacity=".93"/><stop offset=".7" stop-color="#08100d" stop-opacity=".9"/><stop offset="1" stop-color="#050a08" stop-opacity=".95"/></radialGradient>
+    <linearGradient id="dlm" x1=".15" y1="0" x2=".85" y2="1"><stop offset="0" stop-color="#f0dba6"/><stop offset=".22" stop-color="#a27a3c"/><stop offset=".45" stop-color="#dcb974"/><stop offset=".7" stop-color="#5d431c"/><stop offset="1" stop-color="#b98f4b"/></linearGradient>
+    <radialGradient id="dls" gradientUnits="userSpaceOnUse" cx="200" cy="200" r="177"><stop offset=".905" stop-color="#2c4a17"/><stop offset=".95" stop-color="#b7d865"/><stop offset=".975" stop-color="#7ea63a"/><stop offset="1" stop-color="#2c4a17"/></radialGradient>
+    <radialGradient id="dlg"><stop offset="0" stop-color="#e4f7b4" stop-opacity=".9"/><stop offset=".3" stop-color="#a6d352" stop-opacity=".5"/><stop offset="1" stop-color="#6fa832" stop-opacity="0"/></radialGradient>
+    <radialGradient id="dll" cx=".5" cy="1" r=".75"><stop offset="0" stop-color="#9cc552" stop-opacity=".15"/><stop offset="1" stop-color="#9cc552" stop-opacity="0"/></radialGradient></defs>
+    <path d="${crown}" fill="url(#dlm)" stroke="#2a1c08" stroke-width=".8"/><path d="${groove}" stroke="#3a270c" stroke-width="1.1" opacity=".75"/>
+    <circle cx="200" cy="200" r="191" fill="url(#dlb)"/><path d="${rays}" fill="#e2bb6c" opacity=".045"/><circle cx="200" cy="200" r="152" fill="url(#dll)"/>
+    <circle cx="200" cy="200" r="183.5" fill="none" stroke="url(#dlm)" stroke-width="13"/><g fill="none" stroke="#2a1c08"><circle cx="200" cy="200" r="190" stroke-width="1"/><circle cx="200" cy="200" r="187" stroke-width=".7" opacity=".7"/><circle cx="200" cy="200" r="180" stroke-width=".7" opacity=".7"/><circle cx="200" cy="200" r="177" stroke-width="1.2"/></g>
+    <circle cx="200" cy="200" r="168" fill="none" stroke="#060b09" stroke-width="18"/><path d="${off}" fill="#1d2a24" stroke="#8f7440" stroke-width=".8" stroke-opacity=".7"/>
+    <g fill="#9fdc4c" stroke="#a5d84f" stroke-width="8" stroke-linejoin="round" opacity=".1">${on}</g><g fill="url(#dls)" stroke="#d3ec8f" stroke-width=".5" stroke-opacity=".5">${on}</g>
+    <circle cx="200" cy="200" r="157.5" fill="none" stroke="url(#dlm)" stroke-width="2.6"/><path d="${tick}" stroke="#d9b56f" stroke-width="1" opacity=".55"/>
+    <g fill="#1a1207" stroke="#fbe9b7" stroke-width="1.3">${studs}</g><g fill="none" stroke="#d9b56f" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" opacity=".5">${sig}</g>
+    <g fill="none" stroke="#dcff97" stroke-linecap="round"><path d="${T(167.5, 0)}" stroke-width="9" opacity=".16"/><path d="${T(170, 9)}" stroke-width="2.4" opacity=".55"/><path d="${T(164, -6)}" stroke-width="1.6" opacity=".4"/></g>
+    <g transform="translate(${P(168, o)})"><circle r="30" fill="url(#dlg)"/><circle r="12.5" fill="#101a10" stroke="url(#dlm)" stroke-width="3"/><circle r="8.6" fill="#6f9c33"/><circle r="6" fill="#cfe98a"/><circle cx="-1.6" cy="-1.8" r="2.8" fill="#fbffe6"/></g>`;
 }
 function dialPaint(force) {
   const dl = $('nydial'), cd = $('nycd'); if (!dl || !cd) return;
-  const g = gameTarget(), ball = document.body.classList.contains('ny'), p = Math.min(1, Math.max(0, 1 - g.left / WEEK)), live = g.left <= 0;
-  const key = [g.at, live, ball, Math.round(p * 400)].join();
+  const g = gameTarget(), p = Math.min(1, Math.max(0, 1 - g.left / WEEK)), live = g.left <= 0;
+  const key = [g.at, live, Math.round(p * 400)].join();
   if (force || key !== dialKey) {
-    dialKey = key; dl.innerHTML = dialSVG(p, ball);
-    const when = new Date(g.at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) + ' МСК';
+    dialKey = key; dl.innerHTML = dialSVG(p);
+    const when = new Date(g.at).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).replace(' в ', ', ') + ' МСК';
     cd.innerHTML = live ? `<span>Кастомка</span><b>началась</b><small>${esc(when)}</small>` : `<span>До кастомки</span><b id="nyt" role="timer" aria-live="off"></b><small>${esc(when)}</small>`;
   }
   const t = $('nyt'); if (!t) return;
   const x = Math.max(0, Math.floor(g.left / 1000)), d = Math.floor(x / 86400), p2 = v => String(v).padStart(2, '0');
-  t.textContent = (d ? d + ' ' + plural(d, 'день', 'дня', 'дней') + ' ' : '') + p2(Math.floor(x % 86400 / 3600)) + ':' + p2(Math.floor(x % 3600 / 60)) + ':' + p2(x % 60);
+  // каждая цифра в своей ячейке: шрифт с цифрами разной ширины не дёргается каждую секунду
+  const hms = [Math.floor(x % 86400 / 3600), Math.floor(x % 3600 / 60), x % 60].map(v => p2(v).split('').map(n => `<i>${n}</i>`).join('')).join('<u>:</u>');
+  t.classList.toggle('w', d > 9);
+  t.innerHTML = (d ? `${d} <em>${plural(d, 'день', 'дня', 'дней')}</em> ` : '') + hms;
 }
 /* если страница открыта в новогоднюю полночь, гремит большой салют */
 let nyYear = new Date().getFullYear();

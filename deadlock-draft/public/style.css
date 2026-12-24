@@ -865,7 +865,34 @@ body .annbar+.annbar{margin-top:0}
 .dlgin .btns{margin-top:2px}.dlgin .btns .pri{flex:1 1 auto;justify-content:center}
 @media(max-width:700px){.regbar{padding:10px 10px 10px 14px}.regbar .annt{gap:0 12px;font-size:15px;line-height:1.35}.regbar b{flex-basis:100%}.dlgin{padding:18px 16px}.dlgin h2{font-size:26px}.dlg .satq{padding-left:10px}.dlg .satq select{padding:0 4px}}
 @media(max-width:700px){.regme .big.mfix{width:calc(100vw - 24px)}}
-@media(min-width:1101px){body:has(#regbar) .nhero{min-height:min(720px,calc(100vh - 215px))}body.ny:has(#regbar) .bt{margin-top:0}}
 #quickb.pri{grid-column:1/-1}
 .dlgin input:not([type]){font-size:16.5px}.regtext{margin:10px 0 0;max-width:60ch;color:var(--ink)}
 .annd summary{padding:0}.annd[open] summary{margin-bottom:12px}
+/* сцена главной: фон, ёлка и Покет стоят на одном полу. --floor — линия пола фона, --ht — где начинается блок (его двигают полосы под шапкой, считает sceneFit).
+   Ширина Покета берётся от фона, поэтому его барная стойка продолжает стойку на фоне при любой ширине окна */
+body[data-view=home]{--bh:min(860px,calc(100vh + 120px));--bw:max(100vw,calc(var(--bh)*1.7778));--floor:calc((var(--bh) - var(--bw)*.5625)*.42 + var(--bw)*.475);--dt:150px}body.ny[data-view=home]{--dt:185px}
+@media(min-width:701px){
+ .nhero{min-height:0;grid-template-rows:minmax(calc(var(--floor) - var(--ht,93px)),auto)}
+ .pocket{width:calc(var(--bw)*.208);max-width:none;justify-self:end;align-self:end}
+ .ntitle{align-self:start;padding-top:max(10px,calc(var(--dt) - var(--ht,93px)))}body.ny .bt{margin-top:0}
+}
+@media(min-width:1101px){.nhero{grid-template-columns:350px minmax(0,1fr) 316px}}
+@media(min-width:701px) and (max-width:1100px){.pocket{width:min(calc(var(--bw)*.208),100%)}}
+@media(max-width:700px){body[data-view=home]{--dy:max(0px,calc(var(--ht,124px) - 124px))}body[data-view=home]>.backdrop{height:calc(600px + var(--dy))}body[data-view=home] .nytree{margin-top:var(--dy)}}
+/* запасные */
+.bench{margin-top:14px;display:grid;gap:10px}.bnl{list-style:none;margin:0;padding:0}
+.bnl li{display:grid;grid-template-columns:28px auto minmax(0,1fr) minmax(0,150px) auto auto;gap:12px;align-items:center;min-height:48px;padding:6px 4px;border-bottom:1px solid var(--line)}.bnl li:last-child{border:0}
+.bnl li.me{background:var(--accent-soft);border-radius:10px}.bnl .rgn{text-align:right}
+.subrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.subrow select{flex:0 1 260px}
+@media(max-width:640px){.bnl li{grid-template-columns:22px auto minmax(0,1fr) auto;gap:8px 10px}.bnl .prk{display:none}.bnl li>:last-child:is(button){grid-column:4}.bnl li>:last-child:is(span){display:none}}
+/* часы: латунь, гравировка и зелёный свет */
+.nycd{border-top:0;padding-top:0}.nycd::before{content:"";width:230px;max-width:100%;height:13px;margin:2px 0 6px;background:
+ linear-gradient(45deg,transparent 4px,#17130a 0) 0 0/0 0,url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 230 13' fill='none' stroke='%23d9b56f'%3E%3Cpath d='M8 6.5H98M132 6.5H222M30 3.5H92M138 3.5H200M54 9.5H92M138 9.5H176' stroke-width='1'/%3E%3Cpath d='M115 .8L121 6.5 115 12.2 109 6.5Z' fill='%23d9b56f'/%3E%3Cpath d='M103 6.5L106 3.5 109 6.5 106 9.5ZM121 6.5L124 3.5 127 6.5 124 9.5Z'/%3E%3C/svg%3E") center/contain no-repeat}
+.nycd b{font:400 36px/1 var(--serif);letter-spacing:0;color:#f7efd9;text-shadow:0 0 18px rgba(184,238,106,.45),0 1px 2px #000}
+.nycd b i{display:inline-block;width:.56em;font-style:normal;text-align:center}.nycd b u{display:inline-block;width:.3em;text-align:center;text-decoration:none;color:#b7d865}.nycd b em{font-style:normal;font-size:.72em;color:#e9d3a2;margin-right:.1em}
+.nycd small{font-size:13.5px;margin-top:3px}.nhero h1{font-size:60px;margin-top:0}.bt{padding-bottom:14px}.nycd{gap:3px}
+@media(max-width:700px){.nycd::before{width:160px;height:9px;margin:0 0 3px}.nycd b{font-size:25px}.nycd small{font-size:10.5px;margin-top:1px}.nhero h1{font-size:clamp(34px,10.6vw,50px)}.bt{padding-bottom:9px}}
+/* запасные: ранг в своей колонке */
+.bnl .prk{grid-area:auto}
+.nycd b.w{font-size:31px}
+@media(max-width:700px){.nycd b.w{font-size:21.5px}}
