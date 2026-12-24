@@ -863,8 +863,9 @@ body .annbar+.annbar{margin-top:0}
 .dlgin{display:grid;gap:14px;padding:24px}.dlgin h2{margin:0;font-size:30px}.dlgin p{margin:0}.dlgin .satq{background:rgba(8,12,11,.5)}
 .regyou:empty{display:none}.regcard{display:block;width:100%;height:auto;aspect-ratio:16/9;border-radius:14px;background:#0f1815;box-shadow:0 0 0 1px var(--line)}
 .dlgin .btns{margin-top:2px}.dlgin .btns .pri{flex:1 1 auto;justify-content:center}
-.tgh{margin:0 0 10px;padding-left:20px;display:grid;gap:6px}.tgh b{color:var(--ink);overflow-wrap:anywhere}
 @media(max-width:700px){.regbar{padding:10px 10px 10px 14px}.regbar .annt{gap:0 12px;font-size:15px;line-height:1.35}.regbar b{flex-basis:100%}.dlgin{padding:18px 16px}.dlgin h2{font-size:26px}.dlg .satq{padding-left:10px}.dlg .satq select{padding:0 4px}}
 @media(max-width:700px){.regme .big.mfix{width:calc(100vw - 24px)}}
 @media(min-width:1101px){body:has(#regbar) .nhero{min-height:min(720px,calc(100vh - 215px))}body.ny:has(#regbar) .bt{margin-top:0}}
 #quickb.pri{grid-column:1/-1}
+.dlgin input:not([type]){font-size:16.5px}.regtext{margin:10px 0 0;max-width:60ch;color:var(--ink)}
+.annd summary{padding:0}.annd[open] summary{margin-bottom:12px}

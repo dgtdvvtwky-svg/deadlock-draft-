@@ -91,7 +91,7 @@ function paintReg() {
   if (!r || (view === 'room' && code === r.code)) { if (el) el.remove(); return; }
   if (!el) { el = document.createElement('div'); el.id = 'regbar'; el.className = 'annbar regbar'; document.querySelector('body>.bar').insertAdjacentElement('afterend', el); }
   const open = r.status === 'reg';
-  const h = `<span class="annt"><b>${!open ? 'Лобби открыто' : r.mine ? 'Вы записаны на кастомку' : 'Открыта запись на кастомку'}</b>${r.startAt ? `<span>${esc(mskTxt(r.startAt) + yours(r.startAt))}</span>` : ''}<span class="mu">${r.n > r.size ? `записано ${r.n}, дальше запасные` : `${r.n} из ${r.size}`}</span></span>
+  const h = `<span class="annt"><b>${!open ? 'Лобби открыто' : r.mine ? 'Вы записаны на кастомку' : 'Открыта запись на кастомку'}</b>${r.text ? `<span>${esc(r.text)}</span>` : ''}${r.startAt ? `<span>${esc(mskTxt(r.startAt) + yours(r.startAt))}</span>` : ''}<span class="mu">${r.n > r.size ? `записано ${r.n}, дальше запасные` : `${r.n} из ${r.size}`}</span></span>
     <a class="btn small ${r.mine && open ? 'ghost' : 'pri'}" href="/r/${esc(r.code)}" data-link>${!open ? (r.mine && !r.ready ? 'Подтвердить готовность' : 'Зайти') : r.mine ? 'Открыть' : 'Записаться'}</a>`;
   if (el.dataset.h !== h) { el.dataset.h = h; el.innerHTML = h; }
 }
@@ -611,10 +611,12 @@ function paintAdmin() {
       <div class="adl">${adList()}</div></div>
     <div class="adside"><div class="ptabs adtabs"><button class="ptab" data-a="adtab" data-t="mod">Модерация</button><button class="ptab" data-a="adtab" data-t="site">Сайт</button><button class="ptab" data-a="adtab" data-t="log">Журнал</button></div>
       <div class="card"><h2>Заблокированы · ${bans.length}</h2>${bans.length ? bans.map(([k, b]) => `<div class="adrow isban"><span class="adn"><b>${esc(b.nick || (b.acc ? 'игрок ' + b.acc : 'гость'))}</b> ${b.acc ? `<a href="/p/${b.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость</span>'}<span class="mu sm"> · ${esc(new Date(b.at).toLocaleDateString('ru-RU'))} · ${b.until ? 'до ' + esc(dt(b.until)) : 'навсегда'}</span>${b.reason ? `<span class="mu sm banr">Причина: ${esc(b.reason)}</span>` : ''}</span><span class="adb"><button class="small" data-a="adban" data-acc="${b.acc || ''}" data-uid="${esc(b.uid || '')}" data-on="0">Разбанить</button></span></div>`).join('') : '<p class="mu">Никто не заблокирован.</p>'}</div>
-      <div class="card"><h2>Объявление на сайте</h2>${an ? `<div class="note"><span><b>Сейчас висит:</b> ${esc(an.text)}${an.until ? ` <span class="mu sm">· до ${esc(dt(an.until))}</span>` : ''}</span></div>` : ''}
-        <input id="annt" maxlength="200" placeholder="Например: сегодня в 20:00 кастомка, запись открыта" value="${esc(an ? an.text : '')}">
+      <div class="card"><h2>Кастомка</h2>${NEXT ? `<p><b>${NEXT.startAt ? esc(mskTxt(NEXT.startAt)) : 'Запись открыта'}</b> · ${NEXT.n} из ${NEXT.size}</p>` : ''}
+        <div class="btns">${NEXT ? `<a class="btn pri" href="/r/${esc(NEXT.code)}" data-link>Перейти к записи</a>` : ''}<button class="${NEXT ? 'ghost' : 'pri'}" data-a="regopen">${NEXT ? 'Открыть ещё одну' : 'Открыть запись'}</button></div></div>
+      <details class="card annd"${an ? ' open' : ''}><summary>Сообщение о техработах</summary>${an ? `<div class="note"><span><b>Сейчас висит:</b> ${esc(an.text)}${an.until ? ` <span class="mu sm">· до ${esc(dt(an.until))}</span>` : ''}</span></div>` : ''}
+        <input id="annt" maxlength="200" placeholder="Например: сайт обновляется, вернёмся через 10 минут" value="${esc(an ? an.text : '')}">
         <div class="two"><input id="annu" placeholder="Ссылка (необязательно)" value="${esc(an && an.url ? an.url : '')}"><select id="annd" aria-label="Сколько висит"><option value="1">1 день</option><option value="3">3 дня</option><option value="7">неделю</option><option value="0" selected>пока не уберу</option></select></div>
-        <div class="btns"><button class="small pri" data-a="annpub">${an ? 'Обновить' : 'Опубликовать'}</button>${an ? '<button class="small ghost" data-a="annoff">Убрать</button>' : ''}</div></div>
+        <div class="btns"><button class="small pri" data-a="annpub">${an ? 'Обновить' : 'Опубликовать'}</button>${an ? '<button class="small ghost" data-a="annoff">Убрать</button>' : ''}</div></details>
       ${me.admin ? `<div class="card"><h2>Копия комнат</h2><p class="mu sm">${bk && bk.rooms ? `В этом браузере сохранено комнат: <b>${bk.rooms.length}</b>, обновлено в ${esc(clock(bk.at))}.` : 'Копии пока нет.'}</p>
         <div class="btns"><button class="small ghost" data-a="roomsback" ${bk && bk.rooms && bk.rooms.length ? '' : 'disabled'}>Вернуть комнаты из копии</button></div></div>` : ''}
       ${me.admin ? `<div class="card"><h2>Комнаты</h2><p class="mu sm">Закроет все записи, драфты и лобби. Отменить нельзя.</p>
@@ -626,7 +628,7 @@ function paintAdmin() {
         <span class="mu sm">3 неявки за 30 дней закрывают запись на 7 дней.</span></div>`; })()}
       <div class="card"><h2>Хосты · ${Object.keys(st.hosts || {}).length}</h2>${Object.entries(st.hosts || {}).sort((a, b) => b[1].at - a[1].at).map(([a, x]) => `<div class="adrow"><span class="adn"><b>${esc(x.nick || 'игрок ' + a)}</b> <a href="/p/${a}" data-link class="sm">профиль</a></span><span class="adb"><button class="small ghost" data-a="adhost" data-acc="${a}" data-on="0">Снять</button></span></div>`).join('')}
         <p class="mu">Запись открывают хосты и админы. Сделать хостом: кнопка «Хост» у игрока в списке.</p></div>
-      ${me.admin ? `<div class="card"><h2>Telegram</h2>${FLAGS.tg ? '<p class="mu" id="tgst" role="status">Ключи добавлены.</p><div class="btns"><button class="small" data-a="tgcheck">Проверить связь</button></div>' : `<ol class="mu tgh"><li>В Telegram напишите @BotFather команду /newbot, он выдаст токен.</li><li>Добавьте бота админом в свой канал или группу.</li><li>В Render откройте Environment и добавьте <b>TELEGRAM_BOT_TOKEN</b> (токен) и <b>TELEGRAM_CHAT_ID</b> (например, @moy_kanal).</li></ol><p class="mu">Токен никому не показывайте: с ним можно писать от имени бота.</p>`}</div>` : ''}
+      ${me.admin && FLAGS.tg ? '<div class="card"><h2>Telegram</h2><p class="mu" id="tgst" role="status">Бот подключён.</p><div class="btns"><button class="small" data-a="tgcheck">Проверить связь</button></div></div>' : ''}
       <div class="card"><h2>Выключенные герои · ${(st.heroOff || []).length}</h2>${(st.heroOff || []).length ? st.heroOff.map(id => `<div class="adrow"><span class="adn"><b>${esc((HM[id] || {}).name || id)}</b></span><span class="adb"><button class="small ghost" data-a="adheroon" data-id="${esc(id)}">Включить</button></span></div>`).join('') : '<p class="mu">Все герои доступны.</p>'}
         <div class="two"><select id="adheroq" aria-label="Герой"><option value="">Выберите героя…</option>${H.filter(h => !(st.heroOff || []).includes(h.id)).map(h => `<option value="${esc(h.id)}">${esc(h.name)}</option>`).join('')}</select><button class="small danger" data-a="adhero">Выключить на всём сайте</button></div></div>
       <div class="card"><h2>Журнал</h2>${log.length ? `<div class="adlog">${log.map(x => `<div><span class="mu sm">${esc(dt(x.at))}</span> <b>${esc(x.by)}</b> ${esc(x.a)}${x.t ? ': ' + esc(x.t) : ''}</div>`).join('')}</div>` : '<p class="mu">Пока пусто.</p>'}</div>
@@ -718,21 +720,22 @@ function regOpen() {
   D.innerHTML = `<div class="dlgin"><h2 id="regdt">Запись на кастомку</h2>
     <div class="satq">${CAL}<select id="satd" aria-label="День начала">${satDays()}</select><select id="satt" aria-label="Время начала по Москве"></select><span class="satz">МСК</span></div>
     <p class="mu regyou" id="regyou"></p>
+    <input id="regtext" maxlength="120" autocomplete="off" aria-label="Текст объявления" placeholder="Текст объявления (можно пустым)">
     <img class="regcard" id="regcard" width="1280" height="720" alt="">
-    ${FLAGS.tg ? '<label class="chk"><input type="checkbox" id="regtg" checked> Отправить карточку в Telegram</label>' : me.admin ? '<p class="mu">Telegram не подключён. Что добавить, написано в <a href="/admin" data-link>админ-панели</a>, вкладка «Сайт».</p>' : ''}
+    ${FLAGS.tg ? '<label class="chk"><input type="checkbox" id="regtg" checked> Отправить карточку в Telegram</label>' : ''}
     <p class="bad" id="regerr" role="alert" hidden></p>
     <div class="btns"><button class="pri" data-a="regcreate">Открыть запись</button><button class="ghost" data-a="regclose">Отмена</button></div></div>`;
   satPaint(); D.showModal();
 }
 const regClose = () => { const D = $('regdlg'); if (D && D.open) D.close(); };
 async function createRoom(b, o) {
-  const er = $('regerr'), say = m => { if (o.reg && er) { er.textContent = m; er.hidden = false; } else toast(m); };
+  const val = (id, d) => ($(id) ? $(id).value : d), on = (id, d) => ($(id) ? $(id).checked : d), er = $('regerr'), say = m => { if (o.reg && er) { er.textContent = m; er.hidden = false; } else toast(m); };
   if (!hSeq.some(x => x[0] === 'p')) { say('В порядке ходов нужен хотя бы один пик'); return; }
   b.disabled = true;
-  const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: o.reg || $('pdon').checked, imm: $('imm').checked && (o.reg || $('pdon').checked), order: $('pord').value, reserve: Number(($('rsv') || {}).value) || 0, ...o });
+  const j = await api('/api/rooms', { names: { A: val('nA', 'Amber Hand'), B: val('nB', 'Sapphire Flame') }, seq: hSeq, timer: Number(val('tmr', 30)), playerDraft: o.reg || on('pdon', true), imm: on('imm', false) && (o.reg || on('pdon', true)), order: val('pord', 'alt'), reserve: Number(val('rsv', 180)) || 0, ...o });
   b.disabled = false;
   if (j.error) { say(j.error); return; }
-  regClose(); go('/r/' + j.code); if (o.reg) { loadFlags(); toast(!j.tg ? 'Запись открыта' : j.tg === 'ok' ? 'Запись открыта, карточка отправлена в Telegram' : 'Запись открыта, но карточка в Telegram не ушла: ' + j.tg); }
+  regClose(); go('/r/' + j.code); if (o.reg) { loadFlags(); toast(!j.tg ? 'Запись открыта. Скопируйте приглашение и отправьте его в Telegram' : j.tg === 'ok' ? 'Запись открыта, карточка отправлена в Telegram' : 'Запись открыта, но карточка в Telegram не ушла: ' + j.tg); }
 }
 function homeView() {
   $('app').innerHTML = `<section class="nhero">
@@ -826,7 +829,7 @@ const act = async b => { const j = await api('/api/rooms/' + code + '/act', b); 
 function shell() {
   loadMeta();
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
-   <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
+   <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать приглашение</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div id="stepsC" hidden></div>
   <div class="tbar" id="tbar" hidden></div>
@@ -1245,7 +1248,7 @@ function regHTML() {
   }
   return `<section class="card regpage">
     <div class="reghead"><div><h1>${st ? esc(mskTxt(st)) : esc(room.hostNick) + ' собирает игру'}</h1>
-      <div class="regmeta"><span>Записано: <b>${pl.length}</b>${pl.length <= M ? ` из ${M}` : ` · игр: ${games}${spare > 0 ? ` · запасных: ${spare}` : ''}`}</span>${soon ? `<span>${esc(soon + yours(st))}</span>` : yours(st) && st ? `<span>${esc(yours(st).trim())}</span>` : ''}<span>Хост: <b>${esc(room.hostNick)}</b></span>${room.tg ? '<span>Карточка в Telegram отправлена</span>' : ''}</div></div>
+      <div class="regmeta"><span>Записано: <b>${pl.length}</b>${pl.length <= M ? ` из ${M}` : ` · игр: ${games}${spare > 0 ? ` · запасных: ${spare}` : ''}`}</span>${soon ? `<span>${esc(soon + yours(st))}</span>` : yours(st) && st ? `<span>${esc(yours(st).trim())}</span>` : ''}<span>Хост: <b>${esc(room.hostNick)}</b></span>${room.tg ? '<span>Карточка в Telegram отправлена</span>' : ''}</div>${room.text ? `<p class="regtext">${esc(room.text)}</p>` : ''}</div>
       <div class="regme">${me1}</div>${cal}</div>
     ${hostBox}
     ${pl.length ? `<div class="rglist">${rows}</div>` : '<div class="empty"><span>Пока никто не записался</span></div>'}
@@ -1372,6 +1375,13 @@ function summary() {
   return out.join('\n');
 }
 async function copy(text, ok) { try { await navigator.clipboard.writeText(text); toast(ok); } catch (e) { $('mtext').value = text; $('modal').hidden = false; $('mtext').select(); } }
+/* приглашение для Telegram: ссылка спрятана под названием. Где форматирование не вставляется, останется текст и ссылка */
+async function copyInvite() {
+  const url = location.origin + '/r/' + code, st = room && room.startAt, rg = room && room.reg;
+  const name = rg ? 'Кастомка Deadlock' + (room.status === 'reg' ? ': запись открыта' : '') : 'Драфт Deadlock: заходите в комнату', when = rg && st ? mskTxt(st) : '';
+  const tx = (rg && room.text) || '', text = [name, when, tx, url].filter(Boolean).join('\n'), html = `<a href="${esc(url)}">${esc(name)}</a>${when ? '<br>' + esc(when) : ''}${tx ? '<br>' + esc(tx) : ''}`, ok = 'Приглашение скопировано, вставьте его в Telegram';
+  try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]); toast(ok); } catch (e) { copy(text, ok); }
+}
 async function saveNick(v) {
   const n = v.trim().slice(0, 24); if (!n || n === me.nick) return;
   const j = await api('/api/me', { nick: n });
@@ -1416,7 +1426,7 @@ document.addEventListener('click', async e => {
   else if (a === 'regcreate') {
     const t = Number($('satt').value);
     if (t <= Date.now() + hoff) { $('satd').innerHTML = satDays(); satPaint(); $('regerr').textContent = 'Это время уже прошло, выберите другое'; $('regerr').hidden = false; return; }
-    await createRoom(b, { reg: true, startAt: t, tg: !!($('regtg') && $('regtg').checked) });
+    await createRoom(b, { reg: true, startAt: t, text: $('regtext').value.trim(), tg: !!($('regtg') && $('regtg').checked) });
   }
   else if (a === 'tgsend') { b.disabled = true; const j = await act({ type: 'tg' }); if (!j.error) toast('Карточка отправлена в Telegram'); }
   else if (a === 'tgcheck') { b.disabled = true; const j = await api('/api/admin/tg', {}); b.disabled = false; $('tgst').textContent = j.error || 'Бот подключён и может писать в «' + j.title + '»'; }
@@ -1427,7 +1437,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'logout') { await api('/api/logout', {}); const j = await api('/api/me'); if (j.user) me = j.user; renderHeader(); render(); toast('Вы вышли из Steam-аккаунта'); }
   else if (a === 'role') { roleF = b.dataset.r; document.querySelectorAll('#rch .chip').forEach(x => x.classList.toggle('on', x.dataset.r === roleF)); $('grid').innerHTML = gridHTML(); }
-  else if (a === 'copylink') copy(location.origin + '/r/' + code, 'Ссылка на комнату скопирована');
+  else if (a === 'copylink') copyInvite();
   else if (a === 'claim') { if (await needNick()) act({ type: 'claim', team: t }); }
   else if (a === 'free') act({ type: 'free', team: t });
   else if (a === 'coin') { coinAudioOn(); await act({ type: 'coin' }); }

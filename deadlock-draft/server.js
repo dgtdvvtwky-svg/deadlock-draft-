@@ -407,7 +407,7 @@ function makeRoom(o) {
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
     pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] }, imm: !!(o.pd && o.imm),
     reserve: RESERVES.includes(Number(o.reserve)) ? Number(o.reserve) : 0, bank: null,
-    startAt: o.startAt || 0, mainSize: o.pd && (o.startAt || o.reg) ? 12 : 0, reg: !!(o.pd && (o.reg || o.startAt)), rc: null,
+    startAt: o.startAt || 0, text: clean(o.text, 120), mainSize: o.pd && (o.startAt || o.reg) ? 12 : 0, reg: !!(o.pd && (o.reg || o.startAt)), rc: null,
   };
   if (d.reserve) d.bank = { A: d.reserve * 1000, B: d.reserve * 1000 };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
@@ -852,7 +852,7 @@ function kickBanned(key) {
 }
 const flagsPub = u => { const an = annOn(); return { streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])), ann: an ? { text: an.text, url: an.url, at: an.at } : null, heroOff: admin.heroOff || [], hosts: Object.keys(admin.hosts || {}).map(Number), canHost: canHostReg(u), tg: canHostReg(u) && tgOn(), reg: regNext(u), now: Date.now() }; };
 // Ближайшая запись для полосы вверху сайта: сначала та, что раньше начнётся
-const regPub = (d, u) => { const id = (u && u.uid) || '', mv = d.movedTo && d.movedTo[id], p = d.pool[id]; return { code: mv || d.code, status: d.status, startAt: d.startAt || 0, createdAt: d.createdAt, n: Object.keys(d.pool).length, size: d.mainSize || 12, mine: !!(p || mv), ready: !!(p && p.ready) }; };
+const regPub = (d, u) => { const id = (u && u.uid) || '', mv = d.movedTo && d.movedTo[id], p = d.pool[id]; return { code: mv || d.code, status: d.status, startAt: d.startAt || 0, text: d.text || '', createdAt: d.createdAt, n: Object.keys(d.pool).length, size: d.mainSize || 12, mine: !!(p || mv), ready: !!(p && p.ready) }; };
 function regNext(u) {
   const L = [...rooms.values()].map(R => R.d).filter(d => d.reg && !d.parent && (d.status === 'reg' || d.status === 'gather'));
   const d = L.filter(x => x.startAt > Date.now() - 2 * 3600e3).sort((a, b) => a.startAt - b.startAt)[0] || L.filter(x => x.status === 'reg' && !x.startAt).sort((a, b) => b.createdAt - a.createdAt)[0];
@@ -934,7 +934,7 @@ function altRoom(R) {
   const d = R.d;
   if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
   const n = (d.gameNo || 1) + 1;
-  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, reserve: d.reserve, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt, reg: d.reg });
+  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, reserve: d.reserve, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt, text: d.text, reg: d.reg });
   R2.d.gameNo = n; R2.d.parent = d.code; d.alt = R2.d.code;
   return R2;
 }
@@ -1049,7 +1049,7 @@ function tgText(d, gone) {
   const n = Object.keys(d.pool || {}).length, size = d.mainSize || 12, late = Date.now() > d.startAt + 3 * 3600e3;
   const st = gone ? 'gone' : d.status === 'reg' && !late ? 'reg' : d.status === 'gather' && !late ? 'gather' : 'end';
   const head = { reg: 'Открыта запись на кастомку', gather: 'Лобби открыто, подтвердите готовность', gone: 'Кастомка отменена', end: 'Запись закрыта' }[st];
-  const text = [`<b>${head}</b>`, e(mskLong(d.startAt)), 'Хост: ' + e(nickOf(accOfUid(d.host)) || d.hostNick || '—'), st === 'reg' ? (n > size ? `Записано: ${n}, основа собрана` : `Записано: ${n} из ${size}`) : ''].filter(Boolean).join('\n');
+  const text = [`<b>${head}</b>`, e(mskLong(d.startAt)), d.text ? e(d.text) : '', 'Хост: ' + e(nickOf(accOfUid(d.host)) || d.hostNick || '—'), st === 'reg' ? (n > size ? `Записано: ${n}, основа собрана` : `Записано: ${n} из ${size}`) : ''].filter(Boolean).join('\n');
   const btn = st === 'reg' ? 'Записаться' : st === 'gather' ? 'Зайти в лобби' : '';
   return { text, end: st === 'gone' || st === 'end', markup: { inline_keyboard: btn ? [[{ text: btn, url: SITE + '/r/' + d.code }]] : [] } };
 }
@@ -1076,7 +1076,7 @@ let tgBusy = false;
 setInterval(async () => { if (tgBusy || !tgOn()) return; tgBusy = true; try { for (const R of [...rooms.values()]) await tgSync(R); } finally { tgBusy = false; } }, Number(process.env.TG_TICK_MS) || 20e3).unref();
 
 /* ---------- HTTP ---------- */
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json' };
 const SEC_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
@@ -1146,17 +1146,18 @@ const gzCache = new Map();
 function ogTags(req, p) {
   const base = (process.env.RENDER_EXTERNAL_URL || ('https://' + String(req.headers.host || '').replace(/[^\w.:-]/g, ''))).replace(/\/$/, '');
   const e = x => String(x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  let title = 'QissMe Customs', desc = 'Кастомки Deadlock: запись, капитаны, драфт героев и лобби 6 × 6.';
+  let title = 'Кастомки Deadlock', desc = 'Запись на игры, драфт героев и статистика игроков.', card = '/art/share' + (/^(12|01-(0\d|1[0-4]))/.test(new Date(Date.now() + 3 * 3600e3).toISOString().slice(5, 10)) ? '-ny' : '') + '.jpg';
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(p), R = m && rooms.get(m[1].toUpperCase());
-  if (R) {
-    const d = R.d, n = Object.keys(d.pool || {}).length, size = d.mainSize || 12;
-    const when = d.startAt ? new Date(d.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }) + ' МСК' : '';
-    title = (d.status === 'reg' ? 'Запись на кастомку' : 'Кастомка') + (when ? ' · ' + when : '') + ' · QissMe';
-    desc = [d.status === 'reg' || d.status === 'gather' ? 'Записано ' + n + ' из ' + size : null, 'Хост ' + (nickOf(accOfUid(d.host)) || d.hostNick || '—'), d.imm ? 'Immortal Draft' : null].filter(Boolean).join(' · ') + '. Нажмите, чтобы записаться.';
+  const next = p === '/' ? regNext(null) : null, d = R ? R.d : next && next.startAt && next.status === 'reg' ? rooms.get(next.code).d : null;
+  if (/^\/stats/.test(p)) { title = 'Статистика кастомок Deadlock'; desc = 'Игроки, герои, матчи и рекорды.'; }
+  if (d) {
+    const n = Object.keys(d.pool || {}).length, size = d.mainSize || 12, open = d.status === 'reg' || d.status === 'gather';
+    title = d.reg ? 'Кастомка Deadlock' + (d.startAt ? ' · ' + new Date(d.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }) + ' МСК' : '') : 'Драфт Deadlock · комната #' + d.code;
+    desc = (d.text ? d.text + (/[.!?…]$/.test(d.text) ? ' ' : '. ') : '') + [d.reg && open ? (n > size ? 'Записано ' + n + ', основа собрана' : 'Записано ' + n + ' из ' + size) : '', 'Хост ' + (nickOf(accOfUid(d.host)) || d.hostNick || '—')].filter(Boolean).join(' · ') + (d.status === 'reg' ? '. Нажмите, чтобы записаться.' : '.');
+    if (d.startAt) card = '/api/rooms/' + d.code + '.png';
   }
-  return [`<meta property="og:site_name" content="QissMe Customs">`, `<meta property="og:type" content="website">`, `<meta property="og:title" content="${e(title)}">`, `<meta property="og:description" content="${e(desc)}">`,
-    ...(R && R.d.startAt ? [`<meta property="og:image" content="${e(base)}/api/rooms/${R.d.code}.png">`, '<meta property="og:image:width" content="1280">', '<meta property="og:image:height" content="720">', '<meta name="twitter:card" content="summary_large_image">'] : [`<meta property="og:image" content="${e(base)}/icon-512.png">`, '<meta name="twitter:card" content="summary">']),
-    `<meta property="og:url" content="${e(base + p)}">`].join('\n');
+  return ['<meta property="og:site_name" content="QissMe Customs">', '<meta property="og:type" content="website">', `<meta property="og:title" content="${e(title)}">`, `<meta property="og:description" content="${e(desc)}">`,
+    `<meta property="og:image" content="${e(base + card)}">`, '<meta property="og:image:width" content="1280">', '<meta property="og:image:height" content="720">', '<meta name="twitter:card" content="summary_large_image">', `<meta property="og:url" content="${e(base + p)}">`].join('\n');
 }
 
 /* ---------- Статистика матчей ----------
@@ -1668,7 +1669,7 @@ async function handle(req, res) {
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
     const sa = Number(b.startAt) || 0;
     if (reg && !(sa > Date.now() && sa < Date.now() + REG_AHEAD)) return send(res, 400, { error: 'Укажите дату и время начала: не раньше текущего момента и не дальше 28 дней' });
-    const R = makeRoom({ host: u, seq, timer, names, pd: reg || b.playerDraft !== false, order: b.order, imm: !!b.imm, reg, startAt: reg ? sa : 0, reserve: timer ? Number(b.reserve) : 0 });
+    const R = makeRoom({ host: u, seq, timer, names, pd: reg || b.playerDraft !== false, order: b.order, imm: !!b.imm, reg, startAt: reg ? sa : 0, text: reg ? b.text : '', reserve: timer ? Number(b.reserve) : 0 });
     saveSoon();
     let tgr;
     if (reg && b.tg && tgOn()) { if (limited('tg:' + u.uid, 60000)) tgr = 'карточку можно отправлять раз в минуту'; else try { await tgPost(R); tgr = 'ok'; } catch (e) { tgr = e.message; rate.delete('tg:' + u.uid); } }
