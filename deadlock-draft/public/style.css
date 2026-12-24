@@ -680,14 +680,26 @@ a.chipme{color:inherit;text-decoration:none;border-radius:999px;transition:backg
 /* ===== зима ===== */
 body>#snow{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none}
 .garland{display:none}
-body.winter .garland{position:absolute;left:0;right:0;bottom:-7px;height:12px;display:flex;justify-content:space-around;pointer-events:none;overflow:hidden}
-body.winter .garland::before{content:"";position:absolute;left:0;right:0;top:2px;height:1px;background:rgba(214,178,116,.25)}
-body.winter .garland i{width:5px;height:7px;margin-top:2px;border-radius:50% 50% 45% 45%;background:#f4c76b;box-shadow:0 0 6px 1px rgba(244,199,107,.55);animation:gl 2.6s ease-in-out var(--d) infinite}
-body.winter .garland i:nth-child(3n+2){background:#e9a58f;box-shadow:0 0 6px 1px rgba(233,165,143,.5)}
-body.winter .garland i:nth-child(3n){background:#a9d8c7;box-shadow:0 0 6px 1px rgba(169,216,199,.5)}
-@keyframes gl{0%,100%{opacity:.9}50%{opacity:.35}}
-body.winter>.bar{box-shadow:inset 0 -1px 0 rgba(220,236,255,.12)}
-body.winter>.bar::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;pointer-events:none;background:repeating-linear-gradient(90deg,rgba(235,245,255,.55) 0 2px,transparent 2px 9px,rgba(235,245,255,.3) 9px 10px,transparent 10px 17px);-webkit-mask-image:linear-gradient(180deg,#000,transparent);mask-image:linear-gradient(180deg,#000,transparent);opacity:.6}
+body.winter .garland{display:block;position:absolute;left:0;right:0;top:100%;margin-top:-4px;height:0;overflow:visible;pointer-events:none;z-index:3}
+body.winter .garland svg{display:block;overflow:visible;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}
+.garland .gb{animation:gb 3.2s ease-in-out infinite}
+.garland .gl{animation:gl 3.2s ease-in-out infinite}
+@keyframes gb{0%,100%{opacity:1}50%{opacity:.5}}
+@keyframes gl{0%,100%{opacity:1}50%{opacity:.25}}
+/* иней по нижнему краю шапки */
+body.winter>.bar{box-shadow:inset 0 -1px 0 rgba(220,236,255,.18)}
+body.winter>.bar::before{content:"";position:absolute;left:0;right:0;bottom:0;height:10px;pointer-events:none;background:linear-gradient(0deg,rgba(225,238,255,.16),transparent);opacity:.9}
+/* снежные шапки на карточках */
+body.winter :is(.card,.panel,.stepsb,.hostp,.note,.step){position:relative}
+body.winter .pgrid aside .card{position:sticky}
+body.winter :is(.card,.panel,.stepsb,.step)::after{content:"";position:absolute;left:8px;right:8px;top:-8px;height:14px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='14' viewBox='0 0 120 14'%3E%3Cpath d='M0 6C9 3 19 2.6 30 4.6S48 8 58 5.4 76 1.4 88 2.8 108 6.6 120 6V14H0Z' fill='%23F4F8FC'/%3E%3Cpath d='M0 11.5C20 10.5 40 12 60 11S100 10.5 120 11.5V14H0Z' fill='%23CAD8E6'/%3E%3C/svg%3E") repeat-x 0 0/120px 14px;-webkit-mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);mask-image:linear-gradient(90deg,transparent,#000 26px,#000 calc(100% - 26px),transparent);filter:drop-shadow(0 2px 2px rgba(0,0,0,.3))}
+body.winter :is(.card,.panel,.stepsb,.step):nth-of-type(2n)::after{background-position:-47px 0}
+body.winter .rooms::after{display:none}
+body.winter #modal .card::after{display:none}
+/* шапочка снега на значке QM */
 body.winter .logo{position:relative}
-body.winter .logo::after{content:"❄";position:absolute;left:26px;top:-4px;font-size:11px;color:#dcecff;opacity:.8;text-shadow:0 0 6px rgba(200,225,255,.6)}
-@media (prefers-reduced-motion: reduce){body.winter .garland i{animation:none}}
+body.winter .logo::after{content:"";position:absolute;left:4px;top:-3px;width:28px;height:10px;border-radius:50% 50% 45% 45%/90% 90% 40% 40%;background:linear-gradient(#fff,#dbe6f1);box-shadow:0 2px 3px rgba(0,0,0,.35);pointer-events:none}
+/* тёплый свет от гирлянды и лёгкий иней по углам экрана */
+body.winter::before{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;background:radial-gradient(120% 60px at 50% 64px,rgba(255,190,110,.10),transparent 70%),radial-gradient(260px 220px at 0 100%,rgba(220,235,255,.10),transparent 70%),radial-gradient(260px 220px at 100% 100%,rgba(220,235,255,.10),transparent 70%)}
+@media(max-width:700px){body.winter .logo::after{left:3px;width:24px;height:9px}}
+@media (prefers-reduced-motion: reduce){.garland .gb,.garland .gl{animation:none}}
