@@ -496,6 +496,8 @@ function act(R, u, b) {
       if (d.status === 'reg') return 'Капитаны выбираются после того, как хост создаст лобби';
       if (d.imm && d.status === 'gather') return 'В Immortal Draft капитанов назначает сайт: два самых высоких ранга среди готовых';
       if (d.cap[t] && d.cap[t].uid !== u.uid) return 'Место уже занято';
+      // Запасной капитаном быть не может. Пришедший со стороны в полную игру тоже: он вытеснил бы кого-то из основы
+      if (d.mainSize && (d.pool[u.uid] ? reserveSet(d).has(u.uid) : Object.keys(d.pool).length >= d.mainSize)) return 'Запасной не может стать капитаном';
       const o = t === 'A' ? 'B' : 'A';
       if (pdOn(d) && d.pd.picks.some(p => p.uid === u.uid && p.t !== t)) return 'Вас выбрали в другую команду';
       if (isCap(o)) { if (d.status === 'pdraft') return 'Во время выбора игроков нельзя сменить команду'; d.cap[o] = null; }
@@ -969,14 +971,19 @@ function balance(R) {
   }
   return ch;
 }
-// Замена в уже набранной команде: место, капитанство и герой переходят к первому из запасных
+// Замена в уже набранной команде: место и герой переходят к первому из запасных. Капитанство запасному не достаётся:
+// если ушёл капитан, им становится первый выбранный игрок команды, а запасной занимает обычное место
 function subPlayer(d, uid) {
   const t = teamOf(d, uid), w = nextUp(d), old = d.pool[uid];
   if (!t) return 'Этот игрок не в команде';
   if (!w) return 'Среди запасных сейчас никого нет на месте';
   const c = { uid: w.uid, nick: w.nick, avatar: w.avatar, acc: w.acc || null };
-  if (d.cap[t] && d.cap[t].uid === uid) d.cap[t] = c;
-  for (const k of d.pd.picks) if (k.uid === uid) k.uid = w.uid;
+  if (d.cap[t] && d.cap[t].uid === uid) {
+    const T = d.pd.picks.filter(k => k.t === t && d.pool[k.uid]).sort((x, y) => (x.sub ? 1 : 0) - (y.sub ? 1 : 0)), k = T.find(x => !isBot(x) && here(x.uid) && !x.sub) || T[0], p = k && d.pool[k.uid];
+    if (p) { d.cap[t] = { uid: p.uid, nick: p.nick, avatar: p.avatar, acc: p.acc || null }; k.uid = w.uid; k.sub = true; }
+    else { d.cap[t] = null; d.pd.picks.push({ t, uid: w.uid, sub: true }); }
+  }
+  for (const k of d.pd.picks) if (k.uid === uid) { k.uid = w.uid; k.sub = true; } // sub — зашёл из запаса, капитаном его ставим в последнюю очередь
   for (const [k, x] of Object.entries(d.lobby.slots || {})) if (x && x.uid === uid) d.lobby.slots[k] = c;
   if (d.pairs) d.pairs = JSON.parse(JSON.stringify(d.pairs).split(JSON.stringify(uid)).join(JSON.stringify(w.uid)));
   if (old) swapIn(d, old, w);
