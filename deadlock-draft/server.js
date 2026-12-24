@@ -428,10 +428,11 @@ function viewers(R) {
 function pub(R) {
   const online = new Set([...R.clients].map(c => c.u.uid));
   const rs = reserveSet(R.d);
-  const pool = Object.values(R.d.pool || {}).map(p => ({ ...withNick(p), online: online.has(p.uid), reserve: rs.has(p.uid) }));
+  const bn = bench(R.d), nx = nextUp(R.d), bi = new Map(bn.map((p, i) => [p.uid, i + 1]));
+  const pool = Object.values(R.d.pool || {}).map(p => ({ ...withNick(p), online: online.has(p.uid) || (bi.has(p.uid) && here(p.uid)), reserve: rs.has(p.uid), ...(bi.has(p.uid) ? { bench: bi.get(p.uid) } : {}) }));
   const party = R.d.party ? { at: R.d.party.at, match: R.d.party.match || 0 } : null;
   const cap = { A: withNick(R.d.cap.A), B: withNick(R.d.cap.B) };
-  return { ...R.d, tg: !!R.d.tg, cap, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, party, pool, viewers: viewers(R), serverNow: Date.now() };
+  return { ...R.d, tg: !!R.d.tg, nextUp: nx ? nickOf(nx.acc) || nx.nick : '', cap, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, party, pool, viewers: viewers(R), serverNow: Date.now() };
 }
 function broadcast(R, event = 'state') {
   R.d.updatedAt = Date.now();
@@ -635,13 +636,12 @@ function act(R, u, b) {
       d.lobby.ready[t] = !d.lobby.ready[t]; return null;
     case 'join': {
       if (!pdOn(d)) return 'В этой комнате нет выбора игроков';
-      if (d.status === 'done') return 'Драфт уже завершён';
+      if (d.status === 'done' && !d.mainSize) return 'Драфт уже завершён';
       if (!u.nick) return 'Сначала укажите ник';
       const ex = d.pool[u.uid];
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
       const nb = !ex && u.acc && !canModerate(u) ? nsBlock(u.acc) : 0;
       if (nb) return 'У вас ' + NS_MAX + ' неявки за месяц, запись откроется ' + new Date(nb).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Если это ошибка, напишите админу.';
-      if (d.movedTo) delete d.movedTo[u.uid];
       d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...(ex && ex.note ? { note: ex.note } : {}) };
       return null;
     }
@@ -671,7 +671,6 @@ function act(R, u, b) {
       const pn = acc ? pnames.get(acc) : null;
       const nick = (acc && nickOf(acc)) || (pn && pn.n) || (acc ? 'игрок ' + acc : clean(q, 24));
       d.pool[uid] = { uid, nick: clean(nick, 24) || 'Игрок', avatar: httpsUrl(pn && pn.av), acc: acc || null, ready: d.status !== 'reg', at: Date.now(), byAdmin: true };
-      if (d.movedTo) delete d.movedTo[uid];
       logA(u, 'записал на игру', d.pool[uid].nick + ' · #' + d.code); saveAdmin();
       return null;
     }
@@ -698,7 +697,6 @@ function act(R, u, b) {
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
       const nb = !ex && u.acc && !canModerate(u) ? nsBlock(u.acc) : 0;
       if (nb) return 'У вас ' + NS_MAX + ' неявки за месяц, запись откроется ' + new Date(nb).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Если это ошибка, напишите админу.';
-      if (d.movedTo) delete d.movedTo[u.uid];
       if (ex && teamOf(d, u.uid) && b.ready === false && d.status !== 'gather') return 'Вы уже в команде';
       const isC = ['A', 'B'].some(x => d.cap[x] && d.cap[x].uid === u.uid);
       // Во время записи готовность не отмечается: она подтверждается, когда хост откроет лобби
@@ -709,8 +707,15 @@ function act(R, u, b) {
     }
     case 'leave':
       if (!d.pool[u.uid]) return null;
-      if (teamOf(d, u.uid)) return isCap('A') || isCap('B') ? 'Сначала освободите место капитана' : 'Вас уже выбрали в команду';
+      if (teamOf(d, u.uid)) {
+        if (d.mainSize && !OPEN_ST.includes(d.status) && nextUp(d)) { const e = subPlayer(d, u.uid); if (!e) delete d.pool[u.uid]; return e; } // вместо ушедшего сразу заходит запасной
+        return isCap('A') || isCap('B') ? 'Сначала освободите место капитана' : 'Вас уже выбрали в команду, а запасных на месте нет';
+      }
       delete d.pool[u.uid]; return null;
+    case 'sub':
+      if (!isHost) return 'Замену делает хост';
+      if (!d.mainSize) return 'Запасные есть только в игре по записи';
+      return subPlayer(d, String(b.uid || ''));
     case 'kick': {
       if (!isHost) return 'Убирать игроков может хост';
       const id = String(b.uid || '');
@@ -852,9 +857,13 @@ function kickBanned(key) {
 }
 const flagsPub = u => { const an = annOn(); return { streamers: Object.fromEntries(Object.entries(admin.streamers).map(([k, x]) => [k, { url: x.url }])), ann: an ? { text: an.text, url: an.url, at: an.at } : null, heroOff: admin.heroOff || [], hosts: Object.keys(admin.hosts || {}).map(Number), canHost: canHostReg(u), tg: canHostReg(u) && tgOn(), reg: regNext(u), now: Date.now() }; };
 // Ближайшая запись для полосы вверху сайта: сначала та, что раньше начнётся
-const regPub = (d, u) => { const id = (u && u.uid) || '', mv = d.movedTo && d.movedTo[id], p = d.pool[id]; return { code: mv || d.code, status: d.status, startAt: d.startAt || 0, text: d.text || '', createdAt: d.createdAt, n: Object.keys(d.pool).length, size: d.mainSize || 12, mine: !!(p || mv), ready: !!(p && p.ready) }; };
+const regPub = (d, u) => { const id = (u && u.uid) || '', p = d.pool[id]; return { code: d.code, status: d.status, startAt: d.startAt || 0, text: d.text || '', createdAt: d.createdAt, n: Object.keys(d.pool).length, size: d.mainSize || 12, mine: !!p, ready: !!(p && p.ready), bench: p ? bench(d).findIndex(x => x.uid === id) + 1 : 0 }; };
 function regNext(u) {
-  const L = [...rooms.values()].map(R => R.d).filter(d => d.reg && !d.parent && (d.status === 'reg' || d.status === 'gather'));
+  const D = [...rooms.values()].map(R => R.d).filter(d => d.reg);
+  // Кто уже в открытой игре или в запасе, видит свою игру до её конца
+  const my = u && u.uid ? D.filter(d => d.pool[u.uid] && ['gather', 'pdraft', 'wait', 'draft'].includes(d.status)).sort((a, b) => b.updatedAt - a.updatedAt)[0] : null;
+  if (my) return regPub(my, u);
+  const L = D.filter(d => d.status === 'reg' || d.status === 'gather');
   const d = L.filter(x => x.startAt > Date.now() - 2 * 3600e3).sort((a, b) => a.startAt - b.startAt)[0] || L.filter(x => x.status === 'reg' && !x.startAt).sort((a, b) => b.createdAt - a.createdAt)[0];
   return d ? regPub(d, u) : null;
 }
@@ -928,15 +937,50 @@ setInterval(() => {
   for (const R of rooms.values()) if (!R.clients.size && Date.now() - R.d.updatedAt > 12 * 3600e3 && !(R.d.startAt > Date.now()) && !regAlive(R.d)) { clearTimeout(R.tm); rooms.delete(R.d.code); }
   saveSoon();
 }, 10 * 60e3).unref();
-// Параллельные игры: при полной основе следующие записавшиеся идут в связанную комнату со своими командами
-const isFull = d => !!(d.mainSize && d.status === 'gather' && Object.keys(d.pool || {}).length >= d.mainSize);
-function altRoom(R) {
-  const d = R.d;
-  if (d.alt && rooms.has(d.alt)) return rooms.get(d.alt);
-  const n = (d.gameNo || 1) + 1;
-  const R2 = makeRoom({ host: { uid: d.host, nick: d.hostNick }, seq: d.seq.slice(), timer: d.timer, reserve: d.reserve, names: { A: 'Команда ' + (n * 2 - 1), B: 'Команда ' + n * 2 }, pd: true, order: d.pd.order, imm: d.imm, startAt: d.startAt, text: d.text, reg: d.reg });
-  R2.d.gameNo = n; R2.d.parent = d.code; d.alt = R2.d.code;
-  return R2;
+/* ---------- Запасные ----------
+   Все, кто записался после первых 12, лежат в этой же комнате готовым списком, по порядку записи. Своей игры у них нет.
+   Место освободилось (игрок вышел, не подтвердил готовность или ушёл с сайта) — его сразу занимает первый из списка, кто на месте.
+   Тот, кто уступил место, остаётся в списке последним. */
+const AWAY_MS = Number(process.env.AWAY_MS) || 120e3; // сколько можно не быть на сайте, не теряя место
+const seen = new Map(); // uid -> когда был на сайте
+const saw = uid => { if (seen.size > 20000) seen.clear(); seen.set(uid, Date.now()); };
+// После перезапуска никого ещё не видели, поэтому отсчёт идёт от запуска сервера
+const here = uid => /^(bot|a):/.test(String(uid)) || Date.now() - Math.max(seen.get(uid) || 0, BOOT) < AWAY_MS || [...rooms.values()].some(R => [...R.clients].some(c => c.u.uid === uid));
+const OPEN_ST = ['gather', 'pdraft'];
+const byAt = (a, b) => (a.at || 0) - (b.at || 0);
+// Список запасных по порядку. Когда команды уже набраны, запасные — все, кто не в команде
+function bench(d) {
+  if (!d.mainSize || !pdOn(d)) return [];
+  const rs = d.status === 'reg' || OPEN_ST.includes(d.status) ? reserveSet(d) : null;
+  return Object.values(d.pool || {}).filter(p => (rs ? rs.has(p.uid) : !teamOf(d, p.uid))).sort(byAt);
+}
+const nextUp = d => bench(d).find(p => p.ready && here(p.uid)) || null;
+// Место игрока out занимает in: они меняются очередью, out уходит в конец списка
+function swapIn(d, out, inn) { const at = out.at; out.at = Date.now(); if (!here(out.uid)) out.ready = false; inn.at = at; inn.ready = true; }
+function balance(R) {
+  const d = R.d; if (!d.mainSize || !OPEN_ST.includes(d.status)) return false;
+  const wait = d.rc && !d.rc.done, rs = reserveSet(d); let ch = false;
+  for (const p of Object.values(d.pool).sort(byAt)) {
+    if (rs.has(p.uid) || teamOf(d, p.uid) || p.byAdmin || (p.uid === d.host && p.ready)) continue;
+    // на месте, или ещё идёт отсчёт; в реванше отсчёта нет, там место теряет только ушедший с сайта
+    if (p.ready || !d.rc ? here(p.uid) : wait) continue;
+    const w = nextUp(d); if (!w) break;
+    swapIn(d, p, w); ch = true;
+  }
+  return ch;
+}
+// Замена в уже набранной команде: место, капитанство и герой переходят к первому из запасных
+function subPlayer(d, uid) {
+  const t = teamOf(d, uid), w = nextUp(d), old = d.pool[uid];
+  if (!t) return 'Этот игрок не в команде';
+  if (!w) return 'Среди запасных сейчас никого нет на месте';
+  const c = { uid: w.uid, nick: w.nick, avatar: w.avatar, acc: w.acc || null };
+  if (d.cap[t] && d.cap[t].uid === uid) d.cap[t] = c;
+  for (const k of d.pd.picks) if (k.uid === uid) k.uid = w.uid;
+  for (const [k, x] of Object.entries(d.lobby.slots || {})) if (x && x.uid === uid) d.lobby.slots[k] = c;
+  if (d.pairs) d.pairs = JSON.parse(JSON.stringify(d.pairs).split(JSON.stringify(uid)).join(JSON.stringify(w.uid)));
+  if (old) swapIn(d, old, w);
+  return null;
 }
 // Запись → лобби: после открытия у всех записавшихся есть RC_MS, чтобы подтвердить готовность
 const RC_MS = Number(process.env.RC_MS) || 120e3;
@@ -944,43 +988,6 @@ function openReg(d) {
   const now = Date.now();
   d.status = 'gather'; d.rc = { at: now, until: now + RC_MS, done: false };
   for (const p of Object.values(d.pool || {})) if (!teamOf(d, p.uid)) p.ready = String(p.uid).startsWith('bot:') || !!p.byAdmin;
-}
-// Свободные места в основе занимают готовые игроки из следующей параллельной игры (по времени записи)
-function fillFromAlt(R) {
-  const d = R.d;
-  if (d.status !== 'gather' || !d.rc || !d.rc.done || !d.alt || !rooms.has(d.alt)) return false;
-  const A = rooms.get(d.alt), a = A.d;
-  if (a.status !== 'gather' && a.status !== 'reg') return false;
-  let free = d.mainSize - Object.keys(d.pool).length, moved = false;
-  if (free <= 0) return false;
-  const cand = Object.values(a.pool || {}).filter(p => p.ready && !teamOf(a, p.uid)).sort((x, y) => (x.at || 0) - (y.at || 0));
-  for (const p of cand) {
-    if (free-- <= 0) break;
-    delete a.pool[p.uid];
-    d.pool[p.uid] = { ...p, ready: true, at: Date.now() };
-    (a.movedTo || (a.movedTo = {}))[p.uid] = d.code;
-    moved = true;
-  }
-  if (moved) broadcast(A);
-  return moved;
-}
-// Хост создаёт лобби: каждые полные 12 зарегистрированных получают своё лобби, остаток — запасные в первой игре
-function splitGames(R) {
-  const d = R.d;
-  const list = Object.values(d.pool || {}).sort((a, b) => (a.at || 0) - (b.at || 0));
-  const games = Math.min(4, Math.floor(list.length / d.mainSize));
-  let T = R;
-  for (let k = 1; k < games; k++) {
-    T = altRoom(T);
-    const t = T.d;
-    for (const p of list.slice(k * d.mainSize, (k + 1) * d.mainSize)) {
-      delete d.pool[p.uid];
-      t.pool[p.uid] = { ...p, ready: false };
-      (d.movedTo || (d.movedTo = {}))[p.uid] = t.code;
-    }
-    openReg(t);
-    broadcast(T);
-  }
 }
 function tickReg() {
   const now = Date.now();
@@ -990,13 +997,15 @@ function tickReg() {
     if (d.status === 'gather' && d.rc && !d.rc.done && now >= d.rc.until) {
       d.rc.done = true; ch = true;
       const rs = reserveSet(d);
-      for (const [uid, p] of Object.entries(d.pool || {})) if (!p.ready && !teamOf(d, uid)) { if (!rs.has(uid)) noShow(d, p); delete d.pool[uid]; }
+      for (const [uid, p] of Object.entries(d.pool || {})) if (!p.ready && !teamOf(d, uid) && !rs.has(uid)) { noShow(d, p); if (rs.size) p.at = Date.now(); else delete d.pool[uid]; } // основа уступает место, но из списка не пропадает; запасных не трогаем
     }
-    if (fillFromAlt(R)) ch = true;
+    if (balance(R)) ch = true;
+    // в списке запасных видно, кто на месте, а кто отошёл
+    if (d.mainSize && d.status !== 'reg') { const k = bench(d).map(p => p.uid + here(p.uid)).join(); if (R.hereKey !== k) { R.hereKey = k; ch = true; } }
     if (ch) broadcast(R);
   }
 }
-setInterval(tickReg, 3e3).unref();
+setInterval(tickReg, Number(process.env.TICK_MS) || 3e3).unref();
 // Неготовые игроки, которые ушли со страницы больше минуты назад, удаляются из лобби
 const IDLE_KICK_MS = Number(process.env.IDLE_KICK_MS) || 60e3;
 function seenNow(R, uid) { (R.seen || (R.seen = new Map())).set(uid, Date.now()); }
@@ -1004,7 +1013,7 @@ function sweepIdle() {
   const now = Date.now();
   for (const R of rooms.values()) {
     const d = R.d;
-    if (d.status !== 'gather' && d.status !== 'pdraft') continue;
+    if (!OPEN_ST.includes(d.status) || d.mainSize) continue; // в игре по записи за местами следит balance()
     if (d.startAt && now < d.startAt + 10 * 60e3) continue;
     const online = new Set([...R.clients].map(c => c.u.uid));
     let changed = false;
@@ -1376,6 +1385,7 @@ async function handle(req, res) {
   }
   if (M === 'POST' && !sameOrigin(req)) return send(res, 403, { error: 'Запрос с чужого сайта' });
   const u = getUser(req, res);
+  saw(u.uid);
 
   if (p === '/api/me' && M === 'GET') return send(res, 200, { user: publicUser(u) });
   if (p === '/api/me' && M === 'POST') {
@@ -1712,7 +1722,7 @@ async function handle(req, res) {
       res.write('retry: 2000\n\n');
       broadcast(R);
       const hb = setInterval(() => { try { res.write(': ping\n\n'); } catch (e) { /* закрыт */ } }, 25000);
-      req.on('close', () => { clearInterval(hb); R.clients.delete(client); seenNow(R, u.uid); if (rooms.has(R.d.code)) broadcast(R); });
+      req.on('close', () => { clearInterval(hb); R.clients.delete(client); seenNow(R, u.uid); saw(u.uid); if (rooms.has(R.d.code)) broadcast(R); });
       return;
     }
     if (m[2] === '/botlobby' && M === 'POST') {
@@ -1746,17 +1756,6 @@ async function handle(req, res) {
         broadcast(R);
         return send(res, 200, { ok: true });
       }
-      // Запись на игру: если в основе уже 12, игрок попадает во второе лобби (отдельная параллельная игра)
-      if (b.type === 'pready' || b.type === 'join') {
-        let T = R;
-        for (let i = 0; i < 6 && isFull(T.d) && !T.d.pool[u.uid]; i++) T = altRoom(T);
-        if (T !== R) {
-          const err2 = act(T, u, b);
-          if (err2) return send(res, 400, { error: err2 });
-          broadcast(T); broadcast(R); saveSoon();
-          return send(res, 200, { ok: true, moved: T.d.code });
-        }
-      }
       if (b.type === 'autocap' && b.mode === 'rank' && !R.d.imm && R.d.status === 'gather') {
         if ((R.d.host !== u.uid && !isAdmin(u))) return send(res, 400, { error: 'Капитанов назначает хост' });
         if (R.immBusy) return send(res, 429, { error: 'Уже назначаем капитанов' });
@@ -1775,7 +1774,7 @@ async function handle(req, res) {
       }
       const err = act(R, u, b);
       if (err) return send(res, 400, { error: err });
-      if (b.type === 'open') splitGames(R);
+      balance(R);
       broadcast(R);
       return send(res, 200, { ok: true });
     }
@@ -1787,6 +1786,7 @@ async function handle(req, res) {
       for (const [k, p] of Object.entries(d.pool || {})) pool[k] = { ...p, ready: false };
       const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, reserve: d.reserve, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, imm: d.imm, pool });
       d.next = N.d.code;
+      if (d.mainSize) { N.d.mainSize = d.mainSize; for (const p of Object.values(N.d.pool)) if (!teamOf(d, p.uid)) p.ready = !!(d.pool[p.uid] && d.pool[p.uid].ready); } // запасные переходят в реванш вместе со всеми
       broadcast(R);
       return send(res, 200, { code: N.d.code });
     }
