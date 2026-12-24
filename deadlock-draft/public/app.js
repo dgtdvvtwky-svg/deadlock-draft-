@@ -77,12 +77,12 @@ function loadFlags() { api('/api/flags').then(j => { if (j && j.streamers) { FLA
 /* право открывать запись: если админ включил «только хосты», у остальных регистрация в форме выключена */
 const canHostReg = () => !(FLAGS && FLAGS.hostsOnly) || me.admin || me.mod || (FLAGS.hosts || []).includes(Number(me.acc));
 function hostGate() {
-  const pr = $('preg'), sa = $('sat'), nt = $('hgate'); if (!pr) return;
+  const sa = $('sat'), nt = $('hgate'), cb = $('createb'); if (!cb) return;
   const ok = canHostReg();
-  pr.disabled = !ok; if (sa) sa.disabled = !ok;
-  if (!ok) { pr.checked = false; if (sa) sa.value = ''; }
+  cb.classList.toggle('dim', !ok); if (sa) { sa.disabled = !ok; if (!ok) sa.value = ''; }
   if (nt) nt.hidden = ok;
 }
+function seenHow() { try { return localStorage.getItem('dlk_how') === '1'; } catch (e) { return false; } }
 const heroOffS = () => new Set((FLAGS && FLAGS.heroOff) || []);
 /* шаблоны настроек комнаты: хранятся в этом браузере */
 function tplGet() { try { const a = JSON.parse(localStorage.getItem('dlk_tpl') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
@@ -181,7 +181,7 @@ document.addEventListener('pointerdown', () => { try { AC = AC || new (window.Au
 function myTurnKey() { if (!room) return ''; if (canAct()) return 'h' + acts().length; if (room.status === 'pdraft' && canPick()) return 'p' + ppicks().length; const mp = myP(); if (rcLeft() && mp && !mp.ready && !teamOf(me.uid)) return 'r' + room.rc.at; return ''; }
 /* уведомления браузера: ход, подтверждение готовности, напоминание о кастомке (пока сайт открыт хоть в одной вкладке) */
 const canNote = () => 'Notification' in window && Notification.permission === 'granted';
-function note(t, body, tag) { if (!canNote()) return; try { const n = new Notification(t, { body, tag, icon: '/favicon.svg?v=4' }); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* телефон без поддержки */ } }
+function notify(t, body, tag) { if (!canNote()) return; try { const n = new Notification(t, { body, tag, icon: '/favicon.svg?v=4' }); n.onclick = () => { window.focus(); n.close(); }; } catch (e) { /* телефон без поддержки */ } }
 function remGet() { try { return JSON.parse(localStorage.getItem('dlk_rem') || '{}'); } catch (e) { return {}; } }
 function remSet(o) { try { localStorage.setItem('dlk_rem', JSON.stringify(o)); } catch (e) { /* нет хранилища */ } }
 async function remindToggle() {
@@ -198,7 +198,7 @@ setInterval(() => {
   const r = remGet(), now = Date.now(); let ch = false;
   for (const [c, t] of Object.entries(r)) {
     if (now > t + 3600e3) { delete r[c]; ch = true; continue; }
-    if (now >= t - 10 * 60e3) { note('Через 10 минут кастомка', 'Заходите в комнату #' + c + ' на QissMe Customs', 'rem' + c); if (!muted) beep(); delete r[c]; ch = true; }
+    if (now >= t - 10 * 60e3) { notify('Через 10 минут кастомка', 'Заходите в комнату #' + c + ' на QissMe Customs', 'rem' + c); if (!muted) beep(); delete r[c]; ch = true; }
   }
   if (ch) remSet(r);
 }, 20e3);
@@ -209,7 +209,7 @@ function turnAlert() {
   lastAlert = k;
   if (!muted) beep();
   try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) { /* нет вибрации */ }
-  if (document.hidden) { startFlash(k[0] === 'r' ? '● Подтвердите готовность!' : ''); note(k[0] === 'r' ? 'Подтвердите готовность' : 'Ваш ход в драфте', k[0] === 'r' ? 'Хост открыл лобби, у вас 2 минуты' : 'QissMe Customs · комната #' + code, 'turn' + code); }
+  if (document.hidden) { startFlash(k[0] === 'r' ? '● Подтвердите готовность!' : ''); notify(k[0] === 'r' ? 'Подтвердите готовность' : 'Ваш ход в драфте', k[0] === 'r' ? 'Хост открыл лобби, у вас 2 минуты' : 'QissMe Customs · комната #' + code, 'turn' + code); }
 }
 function sendHover(h) { if (!canAct() || h === hoverSent) return; hoverSent = h; api('/api/rooms/' + code + '/act', { type: 'hover', hero: h }); }
 /* ---------- картинка для Discord ---------- */
@@ -285,6 +285,16 @@ function renderHeader() {
     ? `${me.acc ? `<a class="chipme" href="/p/${Number(me.acc)}" data-link title="Мой профиль">${avatar(me)}${esc(me.nick)}</a>` : `<span class="chipme">${avatar(me)}${esc(me.nick)}</span>`}${rankHTML(me.acc)}<button class="ghost small" data-a="logout">Выйти</button>`
     : `<input id="mynick" maxlength="24" placeholder="Ваш ник (гость)" aria-label="Ваш ник" value="${esc(me.nick)}"><a class="btn steam small" href="/auth/steam${back}">${STEAM_ICON}Войти через Steam</a>`);
   if (me.acc) loadStats(me.acc);
+  if (!$('hsearch')) { const nv2 = document.querySelector('.nav'); if (nv2) nv2.insertAdjacentHTML('afterend', '<form class="hsrch" id="hsf" role="search"><input id="hsearch" list="hsl" placeholder="Найти игрока" aria-label="Найти игрока по нику" autocomplete="off"><datalist id="hsl"></datalist></form>'); }
+  if (!$('snowt') && isWinter()) { const f2 = document.querySelector('.who'); if (f2) f2.insertAdjacentHTML('afterbegin', '<button class="snowb" id="snowt" data-a="snowt" aria-label="Зимнее оформление">❄</button>'); winterApply(); }
+}
+/* поиск игрока в шапке: ники из статистики, по Enter открывается профиль */
+let HSN = null;
+async function hsLoad() { if (HSN) return; const j = await api('/api/stats'); if (!j || !j.players) return; HSN = j.players.filter(x => x.g).map(x => ({ acc: x.acc, nick: nmOf(j.names || {}, x.acc) })); const l = $('hsl'); if (l) l.innerHTML = HSN.map(x => `<option value="${esc(x.nick)}"></option>`).join(''); }
+function hsGo() {
+  const v = (($('hsearch') || {}).value || '').trim().toLowerCase(); if (!v) return;
+  const L = HSN || [], f = L.find(x => x.nick.toLowerCase() === v) || L.find(x => x.nick.toLowerCase().startsWith(v)) || L.find(x => x.nick.toLowerCase().includes(v));
+  if (f) { $('hsearch').value = ''; $('hsearch').blur(); go('/p/' + f.acc); } else if (/^\d{3,10}$/.test(v)) go('/p/' + v); else toast('Игрок не найден');
 }
 
 
@@ -302,6 +312,7 @@ const TEAMN = ['Amber · Hidden King', 'Sapphire · Archmother'];
 const stTop = (title, back) => `<div class="top"><a href="${back || '/'}" class="btn ghost small" data-link>← ${back ? 'Назад' : 'Комнаты'}</a><h1 class="pt">${title}</h1>${back ? '<a class="btn ghost small" href="/stats" data-link>Вся статистика</a>' : '<span></span>'}</div>`;
 
 /* ---------- статистика: вкладки Игроки / Герои / Матчи / Рекорды ---------- */
+let stDays = 0;
 let SV = null, stTab = 'p', stQ = '', stMin = false, stSort = '', stDir = -1, stFA = '', stFH = '';
 const STABS = [['p', 'Игроки'], ['h', 'Герои'], ['m', 'Матчи'], ['r', 'Рекорды']];
 const heroName = id => (HID[id] ? HID[id].name : 'Герой ' + id);
@@ -309,7 +320,7 @@ const hlink = (id, cls = 'sm') => { const h = HID[id]; return h ? `<a class="hlk
 async function statsView() {
   const t = new URLSearchParams(location.search).get('t'); if (STABS.some(x => x[0] === t)) stTab = t;
   $('app').innerHTML = stTop('Статистика') + '<div id="sv"><div class="card"><p class="mu">Загружаем матчи…</p></div></div>';
-  const j = await api('/api/stats'); if (view !== 'stats') return;
+  const j = await api('/api/stats' + (stDays ? '?days=' + stDays : '')); if (view !== 'stats') return;
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
   SV = j; paintStats();
 }
@@ -339,14 +350,14 @@ function paintStats() {
   const tabs = STABS.map(([k, l]) => `<button class="ptab${stTab === k ? ' on' : ''}" data-a="sttab" data-t="${k}">${l}</button>`).join('');
   const sh = (k, l) => `<button class="lsort${stSort === k ? ' on' : ''}" data-a="stsort" data-k="${k}">${l}${stSort === k ? (stDir < 0 ? ' ↓' : ' ↑') : ''}</button>`;
   let body = '';
-  if (stTab === 'p') body = `<div class="card"><h2>Игроки</h2><span class="mu sm">Только наши кастомные игры. Нажмите на заголовок столбца, чтобы отсортировать. Место считается по победам.</span>
+  if (stTab === 'p') body = `<div class="card"><h2>Игроки</h2><span class="mu sm">Место по победам. Столбцы сортируются нажатием.</span>
     <div class="stf"><input id="stq" placeholder="Найти игрока по нику" value="${esc(stQ)}" autocomplete="off"><label class="chk"><input type="checkbox" id="stmin" ${stMin ? 'checked' : ''}> от 5 игр</label></div>
     <div class="lhead st"><span>#</span><span>Игрок</span>${sh('g', 'Игры')}${sh('w', 'Победы')}${sh('kda', 'KDA')}${sh('mvp', 'MVP')}${sh('dmg', 'Урон')}</div><div id="stbody">${stPlayersRows()}</div></div>`;
   else if (stTab === 'h') {
     const HS = j.heroes || [], played = new Set(HS.map(h => h.id)), total = (j.matches || []).length;
     const cards = HS.map(h => { const hh = HID[h.id]; return `<a class="hcard" href="/h/${h.id}" data-link>${hh ? em(hh, 'hc') : ''}<b>${esc(heroName(h.id))}</b><span class="${pct(h.w, h.g) >= 50 ? 'okc' : 'bad'}">${pct(h.w, h.g)}% побед</span><span class="mu sm">${h.g} ${plural(h.g, 'игра', 'игры', 'игр')} · ${h.pl} ${plural(h.pl, 'игрок', 'игрока', 'игроков')}</span></a>`; }).join('');
     const never = H.filter(h => h.heroId && !played.has(h.heroId)).map(h => `<a class="hlk" href="/h/${h.heroId}" data-link title="${esc(h.name)}">${em(h, 'xs')}</a>`).join('');
-    body = `<div class="card"><h2>Герои</h2><span class="mu sm">Сколько раз героя брали в наших кастомках${total ? ` (матчей: ${total})` : ''} и с каким винрейтом. Нажмите на героя, чтобы увидеть, кто лучше всех на нём играет.</span>
+    body = `<div class="card"><h2>Герои</h2><span class="mu sm">Сколько раз брали и с каким винрейтом${total ? ` · матчей: ${total}` : ''}.</span>
       ${cards ? `<div class="hgridst">${cards}</div>` : '<p class="mu">Матчей пока нет.</p>'}${never ? `<h3 class="mu sm" style="margin-top:18px">Ещё ни разу не брали</h3><div class="tops wrap">${never}</div>` : ''}</div>`;
   } else if (stTab === 'm') {
     const P = (j.players || []).filter(x => x.g > 0), HS = j.heroes || [];
@@ -354,11 +365,24 @@ function paintStats() {
     body = `<div class="card"><h2>Матчи</h2>
       <div class="stf"><select id="stfa" aria-label="Игрок"><option value="">Все игроки</option>${P.map(x => `<option value="${x.acc}" ${String(x.acc) === stFA ? 'selected' : ''}>${esc(nmOf(N, x.acc))}</option>`).join('')}</select>
       <select id="stfh" aria-label="Герой"><option value="">Все герои</option>${HS.map(h => `<option value="${h.id}" ${String(h.id) === stFH ? 'selected' : ''}>${esc(heroName(h.id))}</option>`).join('')}</select></div>
-      ${M.length ? M.map(m => stMatchRow(m, N)).join('') : `<p class="mu">${stFA || stFH ? 'Таких матчей нет.' : 'Матчей пока нет.'}</p>`}
+      ${M.length ? evenings(M, N) : `<p class="mu">${stFA || stFH ? 'Таких матчей нет.' : 'Матчей пока нет.'}</p>`}
       <div class="addm"><input id="addmid" inputmode="numeric" placeholder="Номер матча Deadlock"><button data-a="addmatch">Добавить</button></div>
       <span class="mu sm">Игры находятся сами по истории игроков, вошедших через Steam. Если матча нет, добавьте его по номеру.</span></div>`;
   } else body = `<div class="card"><h2>Рекорды</h2><span class="mu sm">Лучшие результаты за одну игру во всех наших кастомках.</span>${recCards(j.records || {}, N, false)}</div>`;
-  $('sv').innerHTML = `<div class="ptabs">${tabs}</div>${body}`;
+  const per = [[0, 'Всё время'], [30, 'Месяц'], [7, 'Неделя']].map(([d, l]) => `<button class="ptab sm${stDays === d ? ' on' : ''}" data-a="stdays" data-d="${d}">${l}</button>`).join('');
+  $('sv').innerHTML = `<div class="sttop"><div class="ptabs">${tabs}</div><div class="ptabs per" aria-label="Период">${per}</div></div>${body}`;
+}
+/* итоги вечера: игры, сыгранные подряд (перерыв меньше 3 часов), собираются в один вечер */
+function evenings(M, N) {
+  const out = []; let cur = null;
+  for (const m of M) { if (!cur || cur.from - (m.start + m.dur) > 3 * 3600) { cur = { from: m.start, list: [] }; out.push(cur); } cur.list.push(m); cur.from = m.start; }
+  return out.map(ev => {
+    const w = {}, mv = {};
+    for (const m of ev.list) { for (const a of (m.win === 0 ? m.t0 : m.t1)) w[a] = (w[a] || 0) + 1; if (m.mvp) mv[m.mvp] = (mv[m.mvp] || 0) + 1; }
+    const tw = Object.entries(w).sort((a, b) => b[1] - a[1])[0], tm = Object.entries(mv).sort((a, b) => b[1] - a[1])[0];
+    const d = new Date(ev.list[ev.list.length - 1].start * 1000).toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
+    return `<div class="evh"><b>${esc(d)}</b><span class="mu sm">${ev.list.length} ${plural(ev.list.length, 'игра', 'игры', 'игр')}${tw && ev.list.length > 1 ? ` · больше всех побед: ${esc(nmOf(N, Number(tw[0])))} (${tw[1]})` : ''}${tm && tm[1] > 1 ? ` · MVP вечера: ${esc(nmOf(N, Number(tm[0])))} ×${tm[1]}` : ''}</span></div>` + ev.list.map(m => stMatchRow(m, N)).join('');
+  }).join('');
 }
 
 /* ---------- страница героя ---------- */
@@ -406,6 +430,17 @@ async function playerView(acc) {
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
   if (j.acc && j.acc !== acc) history.replaceState(null, '', '/p/' + j.acc); // твинк: показываем основной профиль
   PV = j; pvTab = 'm'; favEdit = false; paintProfile();
+}
+async function cmpLoad(acc) {
+  const el = $('cmpC'); if (!el) return;
+  const k = me.acc + ':' + acc; if (!PCC['vs' + k]) { const r = await api('/api/stats/vs?a=' + Number(me.acc) + '&b=' + acc); PCC['vs' + k] = r && !r.error ? r : { tog: { g: 0 }, vs: { g: 0 } }; }
+  const c = $('cmpC'); if (!c) return;
+  const { tog, vs } = PCC['vs' + k];
+  if (!tog.g && !vs.g) { c.innerHTML = '<h2>Вы и этот игрок</h2><p class="mu">Вы ещё не играли вместе в кастомках.</p>'; return; }
+  c.innerHTML = `<h2>Вы и этот игрок</h2><div class="cmpg">
+    <div class="stile"><span class="lbl">В одной команде</span><b>${tog.g ? pct(tog.w, tog.g) + '%' : '—'}</b><span class="mu sm">${tog.g ? `${tog.w} ${plural(tog.w, 'победа', 'победы', 'побед')} из ${tog.g}` : 'ни разу'}</span></div>
+    <div class="stile"><span class="lbl">Друг против друга</span><b>${vs.g ? `${vs.aw} : ${vs.bw}` : '—'}</b><span class="mu sm">${vs.g ? (vs.aw > vs.bw ? 'вы впереди' : vs.aw < vs.bw ? 'он впереди' : 'ничья') + ` · ${vs.g} ${plural(vs.g, 'игра', 'игры', 'игр')}` : 'ни разу'}</span></div>
+    <div class="stile"><span class="lbl">Убийства друг друга</span><b>${vs.g ? `${vs.ak} : ${vs.bk}` : '—'}</b><span class="mu sm">вы : он</span></div></div>`;
 }
 function paintProfile() {
   const j = PV, acc = j.acc, N = j.names || {}, T = j.total || {}, P = j.profile || {}, g = T.g || 0;
@@ -462,11 +497,20 @@ function paintProfile() {
     : `<section class="card favs"><div class="favh"><h2>Любимые герои</h2>${j.isMe ? `<button class="ghost small" data-a="favedit">${j.favAuto ? 'Выбрать своих' : 'Изменить'}</button>` : ''}</div>
       ${favC ? `<div class="favg">${favC}</div>` : `<p class="mu">${j.isMe ? 'Выберите трёх любимых героев, их увидят все, кто откроет ваш профиль.' : 'Игрок ещё не выбрал любимых героев.'}</p>`}
       ${j.favAuto && favC ? '<span class="mu xs">Пока игрок не выбрал сам, здесь самые сыгранные герои в кастомках.</span>' : ''}</section>`;
-  $('sv').innerHTML = `${head}${fav}<div class="ptabs">${tabs}</div><div class="pgrid"><div class="pmainc">${body}</div><aside>${over}</aside></div>`;
+  const cmpC = me.acc && !j.isMe && j.acc !== me.acc ? '<section class="card cmp" id="cmpC"><p class="mu sm">Сравниваем с вами…</p></section>' : '';
+  $('sv').innerHTML = `${head}${fav}${cmpC}<div class="ptabs">${tabs}</div><div class="pgrid"><div class="pmainc">${body}</div><aside>${over}</aside></div>`;
+  if (cmpC) cmpLoad(j.acc);
 }
 
 /* ---------- админ-панель ---------- */
 const banOn = b => !!(b && (!b.until || b.until > Date.now()));
+let adTab = 'mod';
+function adTabsApply() {
+  const side = document.querySelector('.adside'); if (!side) return;
+  const grp = h => /^(Заблокированы|Неявки|Админы|Стримеры)/.test(h) ? 'mod' : /^Журнал/.test(h) ? 'log' : 'site';
+  side.querySelectorAll(':scope > .card, :scope > .note').forEach(c => { const h = (c.querySelector('h2') || {}).textContent || ''; c.hidden = (c.classList.contains('note') ? 'site' : grp(h)) !== adTab; });
+  side.querySelectorAll('.adtabs .ptab').forEach(b => b.classList.toggle('on', b.dataset.t === adTab));
+}
 let AD = null, adQ = '', adStrEdit = '', adBanArm = '', adNickEdit = '', adCloseArm = 0;
 const STEAM64 = 76561197960265728n;
 function accFromQuery(q) {
@@ -557,7 +601,7 @@ function paintAdmin() {
     <div class="card"><h2>Игроки</h2><input id="adq" placeholder="Ник, ID, ссылка на Steam или StatLocker" value="${esc(adQ)}" autocomplete="off">
       <span class="mu sm">Здесь все, кто сейчас есть в комнатах сайта. Игрока не из списка можно найти по ссылке на его Steam или StatLocker.</span>
       <div class="adl">${adList()}</div></div>
-    <div class="adside">
+    <div class="adside"><div class="ptabs adtabs"><button class="ptab" data-a="adtab" data-t="mod">Модерация</button><button class="ptab" data-a="adtab" data-t="site">Сайт</button><button class="ptab" data-a="adtab" data-t="log">Журнал</button></div>
       <div class="card"><h2>Заблокированы · ${bans.length}</h2>${bans.length ? bans.map(([k, b]) => `<div class="adrow isban"><span class="adn"><b>${esc(b.nick || (b.acc ? 'игрок ' + b.acc : 'гость'))}</b> ${b.acc ? `<a href="/p/${b.acc}" data-link class="sm">профиль</a>` : '<span class="mu sm">гость</span>'}<span class="mu sm"> · ${esc(new Date(b.at).toLocaleDateString('ru-RU'))} · ${b.until ? 'до ' + esc(dt(b.until)) : 'навсегда'}</span>${b.reason ? `<span class="mu sm banr">Причина: ${esc(b.reason)}</span>` : ''}</span><span class="adb"><button class="small" data-a="adban" data-acc="${b.acc || ''}" data-uid="${esc(b.uid || '')}" data-on="0">Разбанить</button></span></div>`).join('') : '<p class="mu">Никто не заблокирован.</p>'}
         <span class="mu sm">Заблокированный не может создавать комнаты, записываться, становиться капитаном и занимать слоты. Смотреть сайт он может.</span></div>
       <div class="card"><h2>Объявление на сайте</h2>${an ? `<div class="note"><span><b>Сейчас висит:</b> ${esc(an.text)}${an.until ? ` <span class="mu sm">· до ${esc(dt(an.until))}</span>` : ''}</span></div>` : ''}
@@ -585,6 +629,7 @@ function paintAdmin() {
         <span class="mu sm">Кто кого забанил, кому сменил ник, кого записал на игру. Последние 40 действий.</span></div>
       <div class="note"><span>Бесплатный сервер стирает данные при перезапуске. Копия банов и стримеров хранится в этом браузере и возвращается на сервер, когда вы открываете сайт.</span></div>
     </div></div>`;
+  adTabsApply();
 }
 async function adminAct(path, body) {
   const j = await api(path, body);
@@ -654,20 +699,22 @@ function homeView() {
     <div class="eyebrow">Драфт для Deadlock</div></div>
     <p class="lead">Кастомки Deadlock без хаоса: запись, капитаны, драфт героев и лобби 6 × 6 в одном месте.</p>
     <div class="nextc" id="nextc" hidden></div>
-    <div class="cta"><button class="pri big" data-a="create" id="createb">${PLUS}<span>Открыть регистрацию</span></button>
+    <div class="cta"><button class="pri big" data-a="create" data-m="reg" id="createb">${PLUS}<span>Открыть запись</span></button><button class="big" data-a="create" data-m="quick">Быстрый драфт</button>
      <form id="joinf" class="qjoin"><input id="jcode" maxlength="6" placeholder="Код комнаты" autocomplete="off" autocapitalize="characters" aria-label="Код комнаты"><button class="sec">Войти</button></form></div>
-    <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span></div>
+    <label class="satq"><span>Начало кастомки <span class="mu">(необязательно)</span></span><input type="datetime-local" id="sat"></label>
+    <div class="micro"><span>6 × 6</span><span id="nopen">открытые комнаты…</span>${seenHow() ? '<button class="linkb" data-a="howshow">Как это работает?</button>' : ''}</div>
    </div>
    <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
   </section>
-  <section class="steps" aria-label="Как это работает">
+  <section class="steps" aria-label="Как это работает" id="howS" ${seenHow() ? 'hidden' : ''}>
    <div class="step"><b>1</b><span><strong>Создай комнату</strong>Скинь ссылку, игроки заходят и жмут «Готов».</span></div>
    <div class="step"><b>2</b><span><strong>Капитаны набирают</strong>По очереди берут игроков, видно ранг и статистику.</span></div>
    <div class="step"><b>3</b><span><strong>Драфт героев</strong>Баны и пики по очереди, с таймером на ход.</span></div>
    <div class="step"><b>4</b><span><strong>Лобби 6 × 6</strong>Составы, код лобби и статистика матча с MVP.</span></div>
+   <button class="ghost small howok" data-a="howok">Понятно, скрыть</button>
   </section>
   <section class="panel setpanel">
-    <details class="setts"><summary>Настройки драфта</summary>
+    <details class="setts"><summary>Дополнительно <span class="mu sm">формат, таймер, капитаны, шаблоны</span></summary>
     <div class="tplrow"><select id="tpl" aria-label="Шаблоны настроек">${tplOpts()}</select><input id="tpln" maxlength="30" placeholder="Название шаблона"><button class="small" data-a="tplsave">Сохранить шаблон</button><button class="small ghost" data-a="tpldel">Удалить</button></div>
     <div class="two"><label>Команда 1 (Amber)<input id="nA" maxlength="40" value="Amber Hand"></label><label>Команда 2 (Sapphire)<input id="nB" maxlength="40" value="Sapphire Flame"></label></div>
     <label>Формат<select id="fmt">${Object.entries(PRE).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}<option value="custom">Свой порядок</option></select></label>
@@ -675,14 +722,13 @@ function homeView() {
      <div class="seqed"><button class="small" data-a="sq" data-v="bA">+ Бан A</button><button class="small" data-a="sq" data-v="bB">+ Бан B</button><button class="small" data-a="sq" data-v="pA">+ Пик A</button><button class="small" data-a="sq" data-v="pB">+ Пик B</button><button class="small ghost" data-a="sqdel">Убрать последний</button><button class="small ghost" data-a="sqclr">Очистить</button></div>
      <span class="mu sm" id="seqi"></span></div>
     <label class="chk"><input type="checkbox" id="pdon" checked> Сначала капитаны выбирают игроков из лобби</label>
-    <label class="chk"><input type="checkbox" id="preg" checked> Сначала отдельная регистрация, лобби создаёт хост</label>
+    <input type="checkbox" id="preg" checked hidden>
     <label class="chk"><input type="checkbox" id="imm"> Immortal Draft: капитанами станут два игрока с самым высоким рангом</label>
     <label>Порядок выбора игроков<select id="pord"><option value="alt" selected>По очереди: 1-1-1-1</option><option value="snake">Змейка: 1-2-2-2-2-1</option></select></label>
     <label>Время на ход<select id="tmr"><option value="0">Без таймера</option><option value="20">20 секунд</option><option value="30" selected>30 секунд</option><option value="45">45 секунд</option><option value="60">60 секунд</option><option value="90">90 секунд</option></select></label>
     <label>Запас времени на весь драфт (у каждой команды свой)<select id="rsv"><option value="0">Без запаса</option><option value="60">1 минута</option><option value="120">2 минуты</option><option value="180" selected>3 минуты</option><option value="300">5 минут</option></select></label>
-    <label>Время начала (видно игрокам на странице регистрации)<input type="datetime-local" id="sat"></label>
     <span class="mu sm" id="hgate" hidden>Открывать запись на кастомку могут только хосты сайта. Можно сделать быстрый драфт без регистрации или попросить админа выдать право хоста.</span>
-    <span class="mu sm">С регистрацией по ссылке открывается только страница регистрации, без драфта. Лобби создаёт хост кнопкой, после этого у всех есть 2 минуты, чтобы подтвердить готовность; кто не успел, уступает место запасному. В лобби играют первые 12 зарегистрировавшихся (вместе с капитанами). Следующие автоматически попадают во вторую игру: отдельное лобби со своими командами, капитанами и драфтом.</span>
+    <span class="mu sm">«Открыть запись»: игроки сначала записываются, лобби создаёт хост. «Быстрый драфт»: сразу комната, где капитаны набирают тех, кто зашёл.</span>
     </details>
     <details class="how"><summary>Подробно, как это работает</summary><p>Хост создаёт комнату и отправляет ссылку. Все игроки заходят и записываются. Когда список собран, хост создаёт лобби, и у каждого есть 2 минуты, чтобы подтвердить готовность: кто не успел, уступает место следующему записавшемуся. Капитаны занимают места за Amber и Sapphire и по очереди набирают готовых игроков из общей таблицы, где видны ранг и статистика каждого. Потом идёт драфт героев. Ходы идут по очереди с таймером, сервер следит за очередью и сам доигрывает ход, если время вышло: бан пропускается, пик выбирается случайно. Если задан запас времени, у каждой команды он свой на весь драфт (и выбор игроков, и героев): когда время хода кончилось, сначала тратится запас, и только когда кончился и он, сайт ходит сам. После последнего пика открывается лобби: игроки занимают своих героев кнопкой «Это я», видят ранг и статистику друг друга, хост вставляет код приватного лобби из игры, и состав копируется в Discord.</p></details>
   </section>`;
@@ -773,11 +819,13 @@ function shell() {
   $('app').innerHTML = `<div class="top"><a href="/" class="btn ghost small" data-link>← Комнаты</a>
    <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать ссылку</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
+  <div id="stepsC" hidden></div>
   <div class="tbar" id="tbar" hidden></div>
   <div id="pairsC" hidden></div>
   <div id="rmsgV" hidden></div>
+  <details class="hostp" id="hostP" hidden><summary>Управление комнатой <span class="mu sm">записать игрока, написать всем</span></summary>
   <div id="adregC" hidden></div>
-  <div id="rmsgC" hidden></div>
+  <div id="rmsgC" hidden></div></details>
   <div id="regC" hidden></div>
   <div class="board" id="board" hidden>
    <section class="team A" id="tA"></section>
@@ -822,7 +870,7 @@ function connect() {
     if (es) note('Связь прервалась, переподключаемся…');
   };
 }
-function note(m) { const n = $('note'); if (n) n.textContent = m || ''; }
+function note(m) { const n = $('note'); if (n) { n.textContent = m || ''; n.classList.toggle('warn', /прервалась|не найдена/.test(m || '')); } }
 
 function seatHTML(t) {
   const cp = capOf(t), mine = isCap(t);
@@ -862,7 +910,7 @@ function rcHTML() {
   if (!rcLeft()) return '';
   const pl = poolL().filter(p => !teamOf(p.uid)), ok = pl.filter(p => p.ready).length, mp = myP();
   return `<div class="rcbar"><span class="rct">Лобби открыто · подтвердили <b>${ok}</b> из ${pl.length}</span><span class="rcs" id="rcsec">${mmss(rcLeft())}</span>
-    ${mp && !mp.ready && !teamOf(me.uid) ? '<button class="pri" data-a="pready" data-v="1">Подтвердить готовность</button>' : mp ? '<span class="okc">Вы подтвердили</span>' : ''}
+    ${mp && !mp.ready && !teamOf(me.uid) ? '<button class="pri mfix" data-a="pready" data-v="1">Подтвердить готовность</button>' : mp ? '<span class="okc">Вы подтвердили</span>' : ''}
     <span class="mu sm">Кто не подтвердит до конца отсчёта, будет убран из лобби, а его место займёт следующий записавшийся.</span></div>`;
 }
 /* ---------- «Так Стоп»: повторное нажатие «Готов» у того, кто уже готов ---------- */
@@ -1007,7 +1055,7 @@ function turnHTML() {
   }
   if (room.status === 'gather') {
     const pl = poolL(), rd = pl.filter(p => p.ready).length, ok = capOf('A') && capOf('B'), F = pseq()[0] || 'A';
-    return `<div class="wh"><span class="big">${rcLeft() ? 'Подтверждение готовности' : 'Сбор игроков'}</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Оба капитана на местах.' : 'Нужны два капитана: нажмите «Стать капитаном» в карточках команд.'} Первым игрока выбирает ${esc(tname(F))}, а драфт героев первой начинает другая команда.</span></div>
+    return `<div class="wh"><span class="big">${rcLeft() ? 'Подтверждение готовности' : 'Сбор игроков'}</span><span class="mu">Готовы ${rd} из ${pl.length}. ${ok ? 'Капитаны на местах.' : 'Нужны два капитана.'} Первым игрока выбирает ${esc(tname(F))}.</span></div>
      ${rcHTML()}${isHost() ? `<div class="btns"><button data-a="coin">Монетка</button>${room.imm ? '' : '<button class="ghost" data-a="autocap" data-m="rand">Капитаны случайно</button><button class="ghost" data-a="autocap" data-m="rank">Капитаны по рангу</button>'}<button class="pri" data-a="pstart" ${ok ? '' : 'disabled'}>Начать выбор игроков</button><button class="pri" data-a="start">Сразу драфт героев</button>${botBtns()}</div>` : '<span class="mu sm">Выбор игроков запустит хост.</span>'}`;
   }
   if (room.status === 'pdraft') {
@@ -1103,6 +1151,7 @@ function lobbyHTML() {
   const nx = String(room.next || '');
   return `<div class="lob"><div class="lobhead"><div class="lht"><h2>Лобби готово</h2><span class="mu">${esc(tname('A'))} против ${esc(tname('B'))} · комната #${esc(code)}</span></div></div>
    ${/^[A-Z0-9]{4,6}$/.test(nx) ? `<div class="note"><span>Хост создал реванш: комната #${esc(nx)}</span><a class="btn pri small" href="/r/${esc(nx)}" data-link>Перейти</a></div>` : ''}
+   ${L.code ? `<div class="lcodeb"><span class="lbl">Код лобби</span><b>${esc(L.code)}</b><button class="pri small" data-a="copycode">Скопировать код</button></div>` : ''}
    <div class="lset"><label>Код лобби из игры<input id="lcode" maxlength="24" placeholder="${edit ? 'Вставьте код приватного лобби' : 'Хост ещё не вставил код'}" value="${esc(L.code)}" ${edit ? '' : 'readonly'}></label>
     <label>Регион сервера<select id="lreg" ${edit ? '' : 'disabled'}>${Object.entries(REG).map(([k, v]) => `<option value="${k}"${L.region === k ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
     <label>Заметка<input id="lnote" maxlength="80" placeholder="Например: старт в 21:00, войс в Discord" value="${esc(L.note)}" ${edit ? '' : 'readonly'}></label></div>
@@ -1154,10 +1203,10 @@ function poolHTML() {
   }).join('');
   const rl = c => (/^[A-Z0-9]{4,6}$/.test(String(c || '')) ? `<a href="/r/${esc(c)}" data-link>#${esc(c)}</a>` : '');
   const par = [room && room.parent ? 'предыдущая игра ' + rl(room.parent) : '', room && room.alt ? 'следующая игра ' + rl(room.alt) : ''].filter(Boolean).join(' · ');
-  const sched = room && (room.startAt || pre) ? `<div class="note"><span>${room.gameNo > 1 ? `<b>Игра ${Number(room.gameNo)}</b> · ` : ''}${room.startAt ? `${pre ? 'Начало' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b>` : 'Запись на игру'} · записано ${Math.min(pl.length, room.mainSize || 12)}/${room.mainSize || 12}${resv.length ? ' · сверх состава ' + resv.length : ''}${par ? ' · параллельно: ' + par : ''}${pre ? '. Когда лобби откроется, нажмите «Подтвердить готовность».' : ''}</span></div>` : '';
+  const sched = room && (room.startAt || pre) ? `<div class="note"><span>${room.gameNo > 1 ? `<b>Игра ${Number(room.gameNo)}</b> · ` : ''}${room.startAt ? `${pre || room.startAt > Date.now() ? 'Начало' : 'Игра началась'}: <b>${esc(whenTxt(room.startAt))}</b>` : 'Запись на игру'} · записано ${Math.min(pl.length, room.mainSize || 12)}/${room.mainSize || 12}${resv.length ? ' · сверх состава ' + resv.length : ''}${par ? ' · параллельно: ' + par : ''}${pre ? '. Когда лобби откроется, нажмите «Подтвердить готовность».' : ''}</span></div>` : '';
   return `<div class="card pool">${sched}<div class="poolhead"><h2>${pre ? `Записались: ${pl.length}` : `Игроки в лобби: ${pl.length} · готовы: ${rd}`}</h2><div class="btns">${ctl}</div></div>
     ${pl.length ? `<div class="plist">${rows}</div>` : '<p class="mu">Пока никто не записался. Отправьте друзьям ссылку на комнату.</p>'}
-    <span class="mu sm">Капитаны берут только готовых игроков. Иконки — три самых частых героя игрока в рейтинге за сезон, как на StatLocker. Нажмите на ник, чтобы открыть профиль.</span></div>`;
+    <span class="mu sm">Иконки — частые герои игрока. Нажмите на ник, чтобы увидеть карточку.</span></div>`;
 }
 /* ---------- отдельная регистрация: без команд и драфта, лобби создаёт хост ---------- */
 let regDelArm = 0;
@@ -1169,9 +1218,9 @@ function regHTML() {
   const gcal = room.startAt ? 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent('Кастомка Deadlock · QissMe Customs') + '&dates=' + gd(room.startAt) + '/' + gd(room.startAt + 2 * 3600e3) + '&details=' + encodeURIComponent(location.origin + '/r/' + code) : '';
   const cal = room.startAt && room.startAt > Date.now() + offset ? `<div class="regcal"><span class="mu sm">Чтобы не забыть:</span><a class="btn small ghost" href="/api/rooms/${esc(code)}.ics">Добавить в календарь</a><a class="btn small ghost" href="${esc(gcal)}" target="_blank" rel="noopener">Google Календарь</a>${'Notification' in window ? `<button class="small ${remGet()[code] ? 'pri' : 'ghost'}" data-a="remind">${remGet()[code] ? 'Напомню за 10 минут ✓' : 'Напомнить за 10 минут'}</button>` : ''}</div>` : '';
   const me1 = !mine
-    ? '<button class="pri big" data-a="pjoin">Зарегистрироваться</button>'
+    ? '<button class="pri big mfix" data-a="pjoin">Зарегистрироваться</button>'
     : `<span class="regok">Вы зарегистрированы ✓</span><button class="ghost small" data-a="pleave">Отменить регистрацию</button><label class="rgnote"><span class="mu sm">Роль или герои, если есть пожелания</span><input id="pnote" maxlength="40" autocomplete="off" placeholder="Например: саппорт, Виндикта" value="${esc(mine.note || '')}"></label>`;
-  const hostBox = host ? `<div class="reghost"><div><b>Вы хост.</b> <span class="mu">Когда все зарегистрируются, создайте лобби. После этого у каждого будет 2 минуты, чтобы подтвердить готовность, и начнётся выбор капитанов и драфт.${games > 1 ? ` Зарегистрировано на ${games} игры: каждая дюжина получит своё лобби.` : ''}</span></div>
+  const hostBox = host ? `<div class="reghost"><div><b>Вы хост.</b> <span class="mu">Когда все записались, создайте лобби: у игроков будет 2 минуты, чтобы подтвердить готовность.</span></div>
     <div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button><button class="ghost small" data-a="reglist" ${pl.length ? '' : 'disabled'}>Скопировать список для Discord</button>${botBtns()}<button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно удалить?' : 'Удалить регистрацию'}</button></div></div>` : '';
   let rows = '', n = 0;
   for (const p of pl) {
@@ -1196,6 +1245,40 @@ function regHTML() {
     <span class="mu sm">Регистрация ни к чему не обязывает до создания лобби. Когда хост создаст лобби, сайт подаст сигнал, и нужно будет подтвердить готовность.</span>
   </section>`;
 }
+/* полоса шагов: где мы сейчас и что делать именно мне */
+function stepsHTML() {
+  if (!room) return '';
+  const S = room.status, pd = pdOn(), reg = !!room.reg || S === 'reg', mp = myP(), host = isHost(), rc = rcLeft();
+  const L = [reg ? ['reg', 'Запись'] : null, pd ? ['gather', 'Готовность'] : null, pd ? ['pdraft', 'Выбор игроков'] : null, ['draft', 'Драфт героев'], ['done', 'Лобби']].filter(Boolean);
+  const cur = { reg: 'reg', gather: 'gather', pdraft: 'pdraft', wait: 'draft', draft: 'draft', done: 'done' }[S] || 'draft';
+  const ci = L.findIndex(x => x[0] === cur);
+  let h = '';
+  if (S === 'reg') h = host ? 'Когда все записались, нажмите «Создать лобби».' : mp ? 'Вы записаны. Ждём, когда хост создаст лобби.' : 'Нажмите «Зарегистрироваться», чтобы занять место.';
+  else if (S === 'gather') h = rc ? (mp && !mp.ready && !teamOf(me.uid) ? 'Подтвердите готовность, пока идёт отсчёт.' : mp ? 'Вы готовы. Ждём остальных.' : 'Идёт подтверждение готовности.') : host ? 'Назначьте капитанов и нажмите «Начать выбор игроков».' : 'Ждём, пока хост запустит выбор игроков.';
+  else if (S === 'pdraft') h = canPick() ? 'Ваш ход: выберите игрока в свою команду.' : 'Капитаны по очереди выбирают игроков.';
+  else if (S === 'wait') h = host ? 'Нажмите «Начать драфт», когда все готовы.' : 'Скоро начнётся драфт героев.';
+  else if (S === 'draft') h = room.paused ? 'Драфт на паузе.' : canAct() ? 'Ваш ход: выберите героя и подтвердите.' : 'Идёт драфт героев.';
+  else if (S === 'done') h = 'Нажмите «Это я» у своего героя и заходите в лобби по коду.';
+  return `<nav class="stepsb" aria-label="Этапы комнаты"><ol>${L.map((x, i) => `<li class="${i < ci ? 'past' : i === ci ? 'now' : ''}"${i === ci ? ' aria-current="step"' : ''}><span>${i + 1}</span>${x[1]}</li>`).join('')}</ol><p class="stepsh${/^Ваш ход|Подтвердите/.test(h) ? ' me' : ''}">${h}</p></nav>`;
+}
+/* мини-карточка игрока по нажатию на ник в комнате */
+const PCC = {};
+async function pcardShow(a, acc) {
+  pcardClose();
+  const r = a.getBoundingClientRect(), box = document.createElement('div');
+  box.className = 'pcpop'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Карточка игрока');
+  box.style.top = (window.scrollY + r.bottom + 8) + 'px'; box.style.left = Math.max(8, Math.min(window.scrollX + r.left, window.scrollX + document.documentElement.clientWidth - 308)) + 'px';
+  const paint = () => {
+    const d = sd(acc) || {}, j = PCC[acc], T = j && j.total, g = T ? T.g : 0;
+    const fav = j ? (j.fav || []).map(id => HID[id] ? em(HID[id], 'xs') : '').join('') : '';
+    box.innerHTML = `<div class="pch"><b>${esc(a.textContent)}</b>${d.rank ? `<span class="mu sm">${esc(d.rank.name)}</span>` : ''}</div>
+      ${j ? (g ? `<div class="pcs"><span><b class="${pct(T.w, g) >= 50 ? 'okc' : 'bad'}">${pct(T.w, g)}%</b><i>побед</i></span><span><b>${g}</b><i>${plural(g, 'игра', 'игры', 'игр')}</i></span><span><b>${kdaOf(T)}</b><i>KDA</i></span><span><b>${T.mvp || 0}</b><i>MVP</i></span></div>` : '<p class="mu sm">В кастомках ещё не играл.</p>') + (fav ? `<div class="pcf"><span class="mu sm">Любимые</span><span class="tops">${fav}</span></div>` : '') : '<p class="mu sm">Загружаем…</p>'}
+      <a class="btn small" href="/p/${acc}" target="_blank" rel="noopener">Открыть профиль</a>`;
+  };
+  paint(); document.body.appendChild(box);
+  if (!PCC[acc]) { const j = await api('/api/stats/player/' + acc); if (j && !j.error) PCC[acc] = j; if (box.isConnected) paint(); }
+}
+function pcardClose() { document.querySelectorAll('.pcpop').forEach(x => x.remove()); }
 function regList() {
   const pl = poolL().slice().sort((a, b) => (a.at || 0) - (b.at || 0)), M = room.mainSize || 12;
   const out = [`Запись на кастомку #${code}${room.startAt ? ' · ' + new Date(room.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : ''}`];
@@ -1219,6 +1302,8 @@ function render() {
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
   coinCheck(); adregShow(); rmsgShow();
+  { const hp = $('hostP'); if (hp) hp.hidden = $('adregC').hidden && $('rmsgC').hidden; }
+  { const sh = stepsHTML(); const sc = $('stepsC'); if (sc && sc.innerHTML !== sh) sc.innerHTML = sh; if (sc) sc.hidden = !sh; }
   const tb = tbarHTML(); $('tbar').innerHTML = tb; $('tbar').hidden = !tb;
   const ph = pairsHTML(); if ($('pairsC').innerHTML !== ph) $('pairsC').innerHTML = ph; $('pairsC').hidden = !ph;
   if (ph && room.pairs) { const k = code + ':' + room.pairs.n; if (pairsSeen !== k) { pairsSeen = k; if (Date.now() + offset - room.pairs.at < 15e3) { const el = $('pairsC').firstElementChild; if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); } } } }
@@ -1237,7 +1322,7 @@ function render() {
     const th = room.status === 'pdraft' ? '' : turnHTML(); $('turn').innerHTML = th; $('turn').hidden = !th;
     $('track').innerHTML = pchips();
     $('pdC').innerHTML = poolHTML();
-    $('act').innerHTML = actHTML();
+    $('act').innerHTML = actHTML(); $('act').classList.toggle('myturn', canPick());
     paintTimer();
     return;
   }
@@ -1248,8 +1333,8 @@ function render() {
   $('track').innerHTML = chips(eseq(), acts(), acts().length);
   $('grid').innerHTML = gridHTML();
   $('sugg').innerHTML = suggestHTML();
-  $('act').innerHTML = actHTML();
-  $('gridnote').textContent = `Роли условные, только для фильтра. Героев: ${H.length}. Двойной клик по герою сразу подтверждает ход. Процент в углу — винрейт героя в обычных матчах, ★ — кто из команды на нём играет.${me.steam && canAct() ? ' Под героями ваша статистика из Deadlock API.' : ''}`;
+  $('act').innerHTML = actHTML(); $('act').classList.toggle('myturn', canAct());
+  $('gridnote').textContent = 'Двойной клик по герою сразу подтверждает ход.'; if (false) $('gridnote').textContent = ` Героев: ${H.length}. Двойной клик по герою сразу подтверждает ход. Процент в углу — винрейт героя в обычных матчах, ★ — кто из команды на нём играет.${me.steam && canAct() ? ' Под героями ваша статистика из Deadlock API.' : ''}`;
   paintTimer();
 }
 function paintTimer() {
@@ -1295,7 +1380,10 @@ async function needNick() {
 /* ---------- события ---------- */
 document.addEventListener('click', async e => {
   const link = e.target.closest('a[data-link]');
-  if (link && !e.ctrlKey && !e.metaKey && link.origin === location.origin) { e.preventDefault(); go(link.pathname); return; }
+  if (link && !e.ctrlKey && !e.metaKey && link.origin === location.origin) { e.preventDefault(); go(link.pathname + link.search); return; }
+  const pn = view === 'room' ? e.target.closest('#app a.pnick') : null;
+  if (pn && !e.ctrlKey && !e.metaKey) { const m2 = /\/p\/(\d+)/.exec(pn.getAttribute('href') || ''); if (m2) { e.preventDefault(); pcardShow(pn, Number(m2[1])); return; } }
+  if (!e.target.closest('.pcpop')) pcardClose();
   const tile = e.target.closest('.tile[data-h]');
   if (tile && !tile.disabled) {
     if (!canAct()) { toast('Сейчас не ваш ход'); return; }
@@ -1320,7 +1408,9 @@ document.addEventListener('click', async e => {
     if (!(await needNick())) return;
     if (!hSeq.some(x => x[0] === 'p')) { toast('В порядке ходов нужен хотя бы один пик'); return; }
     b.disabled = true;
-    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, reg: $('preg').checked, order: $('pord').value, reserve: Number(($('rsv') || {}).value) || 0, startAt: $('sat').value ? new Date($('sat').value).getTime() : 0 });
+    const quick = b.dataset.m === 'quick';
+    if (!quick && !canHostReg()) { toast('Открывать запись могут только хосты сайта. Сделайте быстрый драфт или попросите админа выдать право.'); return; }
+    const j = await api('/api/rooms', { names: { A: $('nA').value, B: $('nB').value }, seq: hSeq, timer: Number($('tmr').value), playerDraft: $('pdon').checked, imm: $('imm').checked && $('pdon').checked, reg: !quick, order: $('pord').value, reserve: Number(($('rsv') || {}).value) || 0, startAt: !quick && $('sat').value ? new Date($('sat').value).getTime() : 0 });
     b.disabled = false;
     if (j.error) toast(j.error); else go('/r/' + j.code);
   }
@@ -1358,6 +1448,12 @@ document.addEventListener('click', async e => {
   else if (a === 'adheroon') { const j = await adminAct('/api/admin/hero', { id: b.dataset.id, off: false }); if (j) { toast('Герой снова доступен'); loadFlags(); } }
   else if (a === 'adhostonly') { const j = await adminAct('/api/admin/hosts', { only: b.dataset.on === '1' }); if (j) { toast(b.dataset.on === '1' ? 'Теперь запись открывают только хосты' : 'Запись снова может открыть любой'); loadFlags(); } }
   else if (a === 'adhost') { const j = await adminAct('/api/admin/hosts', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', on: b.dataset.on === '1' }); if (j) { toast(b.dataset.on === '1' ? 'Право хоста выдано' : 'Право хоста снято'); loadFlags(); } }
+  else if (a === 'howok') { try { localStorage.setItem('dlk_how', '1'); } catch (e2) { /* нет хранилища */ } const hs = $('howS'); if (hs) hs.hidden = true; }
+  else if (a === 'howshow') { const hs = $('howS'); if (hs) { hs.hidden = false; hs.scrollIntoView({ behavior: 'smooth', block: 'center' }); } }
+  else if (a === 'copycode') copy(lob().code || '', 'Код лобби скопирован');
+  else if (a === 'stdays') { stDays = Number(b.dataset.d) || 0; $('sv').innerHTML = '<div class="card"><p class="mu">Загружаем…</p></div>'; const j = await api('/api/stats' + (stDays ? '?days=' + stDays : '')); if (j && !j.error) { SV = j; paintStats(); } }
+  else if (a === 'adtab') { adTab = b.dataset.t; adTabsApply(); }
+  else if (a === 'snowt') winterToggle();
   else if (a === 'sttab') { stTab = b.dataset.t; history.replaceState(null, '', '/stats' + (stTab === 'p' ? '' : '?t=' + stTab)); paintStats(); }
   else if (a === 'stsort') { const k = b.dataset.k; if (stSort === k) { if (stDir < 0) stDir = 1; else { stSort = ''; stDir = -1; } } else { stSort = k; stDir = -1; } paintStats(); }
   else if (a === 'favedit') { favEdit = true; paintProfile(); }
@@ -1442,6 +1538,10 @@ document.addEventListener('click', async e => {
   else if (a === 'mclose') $('modal').hidden = true;
 });
 document.addEventListener('dblclick', e => { const tile = e.target.closest('.tile'); if (tile && !tile.disabled && canAct()) { sel = tile.dataset.h; lock(sel); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') pcardClose(); });
+document.addEventListener('focusin', e => { if (e.target && e.target.id === 'hsearch') hsLoad(); });
+document.addEventListener('submit', e => { if (e.target && e.target.id === 'hsf') { e.preventDefault(); hsGo(); } });
+document.addEventListener('change', e => { if (e.target && e.target.id === 'hsearch' && HSN && HSN.some(x => x.nick === e.target.value)) hsGo(); });
 document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } if (e.target.id === 'stq' && SV) { stQ = e.target.value; const sb = $('stbody'); if (sb) sb.innerHTML = stPlayersRows(); } if (e.target.id === 'adq' && AD) { adQ = e.target.value; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); } });
 document.addEventListener('change', e => {
   if (e.target && (e.target.id === 'preg' || e.target.id === 'pdon')) { const s2 = $('createb') && $('createb').querySelector('span'); if (s2) s2.textContent = $('preg').checked && $('pdon').checked ? 'Открыть регистрацию' : 'Создать комнату'; }
@@ -1485,4 +1585,48 @@ window.addEventListener('popstate', route);
   if (sp.get('login')) { toast(sp.get('login') === 'ok' ? 'Вы вошли через Steam' : 'Не удалось войти через Steam, попробуйте ещё раз'); history.replaceState(null, '', location.pathname); }
   route();
 })();
+/* ---------- зима: тихий снег на фоне, иней и гирлянда; выключается кнопкой ❄ в шапке ---------- */
+function isWinter() { const m = new Date().getMonth(); return m === 11 || m <= 1; }
+function winterOn() { try { return localStorage.getItem('dlk_winter') !== '0'; } catch (e) { return true; } }
+var snowRaf = 0, snowSized = false;
+function winterApply() {
+  const on = isWinter() && winterOn();
+  document.body.classList.toggle('winter', on);
+  const btn = $('snowt'); if (btn) { btn.setAttribute('aria-pressed', String(on)); btn.title = on ? 'Выключить снег и гирлянду' : 'Включить зимнее оформление'; }
+  let cv = $('snow');
+  if (!on) { if (cv) cv.remove(); cancelAnimationFrame(snowRaf); snowRaf = 0; return; }
+  if (!document.querySelector('.garland')) { const bar = document.querySelector('body>.bar'); if (bar) bar.insertAdjacentHTML('beforeend', '<div class="garland" aria-hidden="true">' + Array.from({ length: 30 }, (_, i) => `<i style="--d:${((i * 0.37) % 2.6).toFixed(2)}s"></i>`).join('') + '</div>'); }
+  if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; cv.setAttribute('aria-hidden', 'true'); const bd = document.querySelector('body>.backdrop'); if (bd) bd.after(cv); else document.body.prepend(cv); snowStart(cv); }
+}
+function winterToggle() {
+  const on = !(isWinter() && winterOn());
+  try { localStorage.setItem('dlk_winter', on ? '1' : '0'); } catch (e) { /* нет хранилища */ }
+  winterApply(); toast(on ? 'Зимнее оформление включено' : 'Снег и гирлянда выключены');
+}
+function snowStart(cv) {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const x = cv.getContext('2d'); let W = 0, H = 0, F = [];
+  const mk = any => ({ x: Math.random() * W, y: any ? Math.random() * H : -6, r: 0.6 + Math.random() * 1.7, v: 0.12 + Math.random() * 0.4, s: Math.random() * 6.28, a: 0.18 + Math.random() * 0.4 });
+  const size = () => {
+    const dpr = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(Math.min(70, Math.max(18, W * H / 24000)));
+    while (F.length < n) F.push(mk(true)); F.length = n;
+    if (reduce) frame();
+  };
+  const frame = () => { x.clearRect(0, 0, W, H); x.fillStyle = '#eef5ff'; for (const f of F) { x.globalAlpha = f.a; x.beginPath(); x.arc(f.x, f.y, f.r, 0, 6.283); x.fill(); } x.globalAlpha = 1; };
+  size(); if (!snowSized) { snowSized = true; window.addEventListener('resize', () => { const c = $('snow'); if (c && c._size) c._size(); }); }
+  cv._size = size;
+  if (reduce) return;
+  let last = 0;
+  const step = t => {
+    snowRaf = requestAnimationFrame(step);
+    if (document.hidden || t - last < 33) return;
+    const dt = last ? Math.min(3, (t - last) / 16.7) : 1; last = t;
+    for (const f of F) { f.y += f.v * dt; f.s += 0.012 * dt; f.x += Math.sin(f.s) * 0.22 * dt; if (f.y > H + 6 || f.x < -6 || f.x > W + 6) Object.assign(f, mk(false)); }
+    frame();
+  };
+  snowRaf = requestAnimationFrame(step);
+}
+
 })();
