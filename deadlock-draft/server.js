@@ -1025,8 +1025,13 @@ const SEC_HEADERS = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://steamcommunity.com",
 };
 function send(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...SEC_HEADERS });
-  res.end(JSON.stringify(obj));
+  const body = JSON.stringify(obj), h = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding', ...SEC_HEADERS };
+  // Большие ответы (статистика) сжимаем: на телефоне грузится в несколько раз быстрее
+  if (body.length > 4096 && res.req && /gzip/.test(res.req.headers['accept-encoding'] || '')) {
+    res.writeHead(code, { ...h, 'Content-Encoding': 'gzip' }); return res.end(zlib.gzipSync(body, { level: 6 }));
+  }
+  res.writeHead(code, h);
+  res.end(body);
 }
 function readBody(req, lim = 64e3) {
   return new Promise(resolve => {
@@ -1059,6 +1064,7 @@ function serveStatic(req, res, p) {
   fs.readFile(f, (err, buf) => {
     if (err) { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8', ...SEC_HEADERS }); res.end('Не найдено'); return; }
     const ext = path.extname(f);
+    if (ext === '.html' && buf.includes('<!--og-->')) buf = Buffer.from(buf.toString('utf8').replace('<!--og-->', ogTags(req, p)));
     // файлы с ?v= меняют адрес при каждом обновлении, поэтому телефон может держать их в кэше долго
     const versioned = /[?&]v=\d+/.test(req.url || '') || ext === '.webp';
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': ext === '.html' ? 'no-cache' : versioned ? 'public, max-age=31536000, immutable' : 'public, max-age=300', Vary: 'Accept-Encoding', ...SEC_HEADERS };
@@ -1074,6 +1080,21 @@ function serveStatic(req, res, p) {
   });
 }
 const gzCache = new Map();
+// Превью ссылки в Telegram и Discord: для ссылки на комнату пишем время, хоста и сколько записано
+function ogTags(req, p) {
+  const base = (process.env.RENDER_EXTERNAL_URL || ('https://' + String(req.headers.host || '').replace(/[^\w.:-]/g, ''))).replace(/\/$/, '');
+  const e = x => String(x).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  let title = 'QissMe Customs', desc = 'Кастомки Deadlock: запись, капитаны, драфт героев и лобби 6 × 6.';
+  const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(p), R = m && rooms.get(m[1].toUpperCase());
+  if (R) {
+    const d = R.d, n = Object.keys(d.pool || {}).length, size = d.mainSize || 12;
+    const when = d.startAt ? new Date(d.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }) + ' МСК' : '';
+    title = (d.status === 'reg' ? 'Запись на кастомку' : 'Кастомка') + (when ? ' · ' + when : '') + ' · QissMe';
+    desc = [d.status === 'reg' || d.status === 'gather' ? 'Записано ' + n + ' из ' + size : null, 'Хост ' + (nickOf(accOfUid(d.host)) || d.hostNick || '—'), d.imm ? 'Immortal Draft' : null].filter(Boolean).join(' · ') + '. Нажмите, чтобы записаться.';
+  }
+  return [`<meta property="og:site_name" content="QissMe Customs">`, `<meta property="og:type" content="website">`, `<meta property="og:title" content="${e(title)}">`, `<meta property="og:description" content="${e(desc)}">`,
+    `<meta property="og:image" content="${e(base)}/icon-512.png">`, `<meta property="og:url" content="${e(base + p)}">`, `<meta name="twitter:card" content="summary">`].join('\n');
+}
 
 /* ---------- Статистика матчей ----------
    Источник: Deadlock API. Кастомные игры (match_mode 2) ищутся в истории известных игроков;
@@ -1445,7 +1466,8 @@ async function handle(req, res) {
   if (p === '/api/img' && M === 'GET') return proxyImg(req, res, url.searchParams.get('u'));
   if (p === '/api/stats' && M === 'GET') {
     scanStats(false).catch(() => {});
-    const list = ourMatches();
+    const days = [7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 0;
+    const list = days ? ourMatches().filter(s => s.start * 1000 > Date.now() - days * 864e5) : ourMatches();
     const agg = ladder(list);
     const rec = recordsOf(list, 0);
     const nm = await namesFor([...agg.map(x => x.acc), ...Object.values(rec).map(r => r.acc).filter(Boolean)]);
@@ -1528,6 +1550,14 @@ async function handle(req, res) {
     const fav = favSet.length ? favSet : heroes.slice(0, 3).map(h => h.id);
     const recs = recordsOf(list, acc);
     return send(res, 200, { acc, isMe: !!u.acc && mainAcc(u.acc) === acc, fav, favAuto: !favSet.length, place: lplace, ladderN: lad.length, records: recs, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
+  }
+  if (p === '/api/stats/vs' && M === 'GET') {
+    // «Сравнить со мной»: сколько вместе в одной команде и друг против друга
+    const a = Number(url.searchParams.get('a')) || 0, b = Number(url.searchParams.get('b')) || 0;
+    if (!a || !b || a === b) return send(res, 400, { error: 'Нужны два разных игрока' });
+    const list = ourMatches(), tog = { g: 0, w: 0, last: null };
+    for (const s of list) { const ta = teamOfAcc(s, a), tb = teamOfAcc(s, b); if (ta === null || ta !== tb) continue; tog.g++; if (s.win === ta) tog.w++; if (!tog.last) tog.last = { id: s.id, start: s.start, w: s.win === ta }; }
+    return send(res, 200, { tog, vs: h2h(list, a, b) });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
     const A = String(url.searchParams.get('a') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
