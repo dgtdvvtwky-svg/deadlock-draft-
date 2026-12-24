@@ -1607,8 +1607,8 @@ function winterToggle() {
 function garlandBuild() {
   const bar = document.querySelector('body>.bar'); if (!bar) return;
   const W = Math.round(bar.getBoundingClientRect().width); if (!W || W === garW) return; garW = W;
-  const mob = W < 700, span = mob ? 130 : 190, n = Math.max(2, Math.round(W / span)), sw = W / n, sag = mob ? 16 : 24, per = mob ? 4 : 5;
-  const C = ['#FFC46B', '#FF6F5E', '#FFC46B', '#86E3A6', '#FFD98F', '#8EC5FF'];
+  const mob = W < 700, span = mob ? 130 : 200, n = Math.max(2, Math.round(W / span)), sw = W / n, sag = mob ? 12 : 18, per = mob ? 4 : 5;
+  const C = ['#E2B676', '#C98A7C', '#EBCB98', '#9DBBA4', '#E2B676', '#A3B5CC'];
   let wire = '', bulbs = '', k = 0;
   for (let s = 0; s < n; s++) {
     const x0 = s * sw, x1 = x0 + sw, xm = (x0 + x1) / 2;
@@ -1616,25 +1616,25 @@ function garlandBuild() {
     for (let i = 0; i < per; i++) {
       const t = (i + 0.5) / per, x = x0 + (x1 - x0) * t, y = 3 + 2 * sag * 2 * t * (1 - t) / 2 * 2;
       const ang = Math.atan2(4 * sag * (1 - 2 * t), sw) * 57.3 * 0.35, c = C[k % C.length], d = ((k * 0.73) % 3.1).toFixed(2);
-      bulbs += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(1)}) scale(${mob ? 1.1 : 1.3})"><circle class="gl" cx="0" cy="10" r="11" fill="url(#gg${k % C.length})" style="animation-delay:-${d}s"/><rect x="-2.2" y="0" width="4.4" height="4" rx="1" fill="#3b3a33"/><path class="gb" d="M0 3.5c3.4 0 4.6 4 4.6 7.2 0 3.4-2.1 6.3-4.6 6.3s-4.6-2.9-4.6-6.3c0-3.2 1.2-7.2 4.6-7.2z" fill="${c}" style="animation-delay:-${d}s"/><ellipse cx="-1.5" cy="8" rx="1.1" ry="2.2" fill="#fff" opacity=".55"/></g>`;
+      bulbs += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(1)}) scale(${mob ? 0.9 : 1})"><circle class="gl" cx="0" cy="12" r="10" fill="url(#gg${k % C.length})" style="animation-delay:-${d}s"/><path d="M-1.9 0h3.8v4.6h-3.8z" fill="#2b3129"/><path d="M-1.9 1.6h3.8M-1.9 3.1h3.8" stroke="#454d42" stroke-width=".5"/><path class="gb" d="M-1.9 4.6C-2 6.4-4 8.2-4 11.2-4 14.6-1.6 17.6 0 19.4 1.6 17.6 4 14.6 4 11.2 4 8.2 2 6.4 1.9 4.6Z" fill="url(#gf${k % C.length})" style="animation-delay:-${d}s"/><path d="M-1.6 8.2C-2.6 9.6-2.8 11.6-2.2 13.4" stroke="#fff" stroke-opacity=".35" stroke-width=".9" fill="none" stroke-linecap="round"/></g>`;
       k++;
     }
   }
-  const defs = C.map((c, i) => `<radialGradient id="gg${i}"><stop offset="0" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('');
+  const defs = C.map((c, i) => `<radialGradient id="gg${i}"><stop offset="0" stop-color="${c}" stop-opacity=".32"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient><radialGradient id="gf${i}" cx=".42" cy=".45" r=".7"><stop offset="0" stop-color="#FFF3DD" stop-opacity=".9"/><stop offset=".35" stop-color="${c}"/><stop offset="1" stop-color="${c}" stop-opacity=".78"/></radialGradient>`).join('');
   const old = document.querySelector('.garland'); if (old) old.remove();
-  bar.insertAdjacentHTML('beforeend', `<div class="garland" aria-hidden="true"><svg width="${W}" height="${sag + 34}" viewBox="0 0 ${W} ${sag + 34}"><defs>${defs}</defs><path d="${wire}" fill="none" stroke="#2c3a2f" stroke-width="1.6"/><path d="${wire}" fill="none" stroke="rgba(255,236,200,.12)" stroke-width=".6" transform="translate(0 -.6)"/>${bulbs}</svg></div>`);
+  bar.insertAdjacentHTML('beforeend', `<div class="garland" aria-hidden="true"><svg width="${W}" height="${sag + 34}" viewBox="0 0 ${W} ${sag + 34}"><defs>${defs}</defs><path d="${wire}" fill="none" stroke="#26302a" stroke-width="1.2"/>${bulbs}</svg></div>`);
 }
 /* снег: дальние мелкие снежинки, ближние крупные и мягкие, лёгкий ветер */
 function snowStart(cv) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const x = cv.getContext('2d'); let W = 0, H = 0, F = [];
   const sp = document.createElement('canvas'); sp.width = sp.height = 32;
-  { const g = sp.getContext('2d'), rg = g.createRadialGradient(16, 16, 0, 16, 16, 16); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.35, 'rgba(240,247,255,.85)'); rg.addColorStop(1, 'rgba(230,240,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 32, 32); }
-  const mk = any => { const z = Math.pow(Math.random(), 1.6); return { x: Math.random() * (W + 80) - 40, y: any ? Math.random() * H : -12, z, r: 1.1 + z * 4.2, v: 0.35 + z * 1.25, s: Math.random() * 6.28, sw: 0.25 + Math.random() * 0.6, a: 0.35 + z * 0.55 }; };
+  { const g = sp.getContext('2d'), rg = g.createRadialGradient(16, 16, 0, 16, 16, 16); rg.addColorStop(0, 'rgba(236,242,248,1)'); rg.addColorStop(0.45, 'rgba(226,234,242,.7)'); rg.addColorStop(1, 'rgba(220,230,240,0)'); g.fillStyle = rg; g.fillRect(0, 0, 32, 32); }
+  const mk = any => { const z = Math.pow(Math.random(), 1.8); return { x: Math.random() * (W + 80) - 40, y: any ? Math.random() * H : -12, z, r: 0.7 + z * 1.6, v: 0.25 + z * 0.6, s: Math.random() * 6.28, sw: 0.15 + Math.random() * 0.35, a: 0.22 + z * 0.4 }; };
   const size = () => {
     const dpr = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(230, Math.max(70, W * H / 6500)));
+    const n = Math.round(Math.min(110, Math.max(30, W * H / 14000)));
     while (F.length < n) F.push(mk(true)); F.length = n;
     garlandBuild();
     if (reduce) frame(0);
@@ -1648,7 +1648,7 @@ function snowStart(cv) {
     snowRaf = requestAnimationFrame(step);
     if (document.hidden) { last = 0; return; }
     const dt = last ? Math.min(3, (t - last) / 16.7) : 1; last = t;
-    const wind = Math.sin(t / 5200) * 0.45 + Math.sin(t / 1900) * 0.15;
+    const wind = Math.sin(t / 6000) * 0.25 + Math.sin(t / 2300) * 0.08;
     for (const f of F) { f.y += f.v * dt; f.s += 0.018 * dt; f.x += (Math.sin(f.s) * f.sw + wind * (0.4 + f.z)) * dt; if (f.y > H + 12 || f.x < -50 || f.x > W + 50) Object.assign(f, mk(false)); }
     frame();
   };
