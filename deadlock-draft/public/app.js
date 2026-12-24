@@ -1585,45 +1585,71 @@ window.addEventListener('popstate', route);
   if (sp.get('login')) { toast(sp.get('login') === 'ok' ? 'Вы вошли через Steam' : 'Не удалось войти через Steam, попробуйте ещё раз'); history.replaceState(null, '', location.pathname); }
   route();
 })();
-/* ---------- зима: тихий снег на фоне, иней и гирлянда; выключается кнопкой ❄ в шапке ---------- */
+/* ---------- зима: снег в несколько слоёв, гирлянда-провисами с тёплыми лампочками, снежные шапки; кнопка ❄ выключает ---------- */
 function isWinter() { const m = new Date().getMonth(); return m === 11 || m <= 1; }
 function winterOn() { try { return localStorage.getItem('dlk_winter') !== '0'; } catch (e) { return true; } }
-var snowRaf = 0, snowSized = false;
+var snowRaf = 0, snowSized = false, garW = 0;
 function winterApply() {
   const on = isWinter() && winterOn();
   document.body.classList.toggle('winter', on);
-  const btn = $('snowt'); if (btn) { btn.setAttribute('aria-pressed', String(on)); btn.title = on ? 'Выключить снег и гирлянду' : 'Включить зимнее оформление'; }
+  const btn = $('snowt'); if (btn) { btn.setAttribute('aria-pressed', String(on)); btn.title = on ? 'Выключить зимнее оформление' : 'Включить зимнее оформление'; }
   let cv = $('snow');
-  if (!on) { if (cv) cv.remove(); cancelAnimationFrame(snowRaf); snowRaf = 0; return; }
-  if (!document.querySelector('.garland')) { const bar = document.querySelector('body>.bar'); if (bar) bar.insertAdjacentHTML('beforeend', '<div class="garland" aria-hidden="true">' + Array.from({ length: 30 }, (_, i) => `<i style="--d:${((i * 0.37) % 2.6).toFixed(2)}s"></i>`).join('') + '</div>'); }
+  if (!on) { if (cv) cv.remove(); const g = document.querySelector('.garland'); if (g) g.remove(); garW = 0; cancelAnimationFrame(snowRaf); snowRaf = 0; return; }
+  garlandBuild();
   if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; cv.setAttribute('aria-hidden', 'true'); const bd = document.querySelector('body>.backdrop'); if (bd) bd.after(cv); else document.body.prepend(cv); snowStart(cv); }
 }
 function winterToggle() {
   const on = !(isWinter() && winterOn());
   try { localStorage.setItem('dlk_winter', on ? '1' : '0'); } catch (e) { /* нет хранилища */ }
-  winterApply(); toast(on ? 'Зимнее оформление включено' : 'Снег и гирлянда выключены');
+  winterApply(); toast(on ? 'Зимнее оформление включено' : 'Зимнее оформление выключено');
 }
+/* гирлянда: провода провисают дугами, лампочки висят на них и мягко переливаются */
+function garlandBuild() {
+  const bar = document.querySelector('body>.bar'); if (!bar) return;
+  const W = Math.round(bar.getBoundingClientRect().width); if (!W || W === garW) return; garW = W;
+  const mob = W < 700, span = mob ? 130 : 190, n = Math.max(2, Math.round(W / span)), sw = W / n, sag = mob ? 16 : 24, per = mob ? 4 : 5;
+  const C = ['#FFC46B', '#FF6F5E', '#FFC46B', '#86E3A6', '#FFD98F', '#8EC5FF'];
+  let wire = '', bulbs = '', k = 0;
+  for (let s = 0; s < n; s++) {
+    const x0 = s * sw, x1 = x0 + sw, xm = (x0 + x1) / 2;
+    wire += `M${x0.toFixed(1)} 3Q${xm.toFixed(1)} ${3 + 2 * sag} ${x1.toFixed(1)} 3`;
+    for (let i = 0; i < per; i++) {
+      const t = (i + 0.5) / per, x = x0 + (x1 - x0) * t, y = 3 + 2 * sag * 2 * t * (1 - t) / 2 * 2;
+      const ang = Math.atan2(4 * sag * (1 - 2 * t), sw) * 57.3 * 0.35, c = C[k % C.length], d = ((k * 0.73) % 3.1).toFixed(2);
+      bulbs += `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${ang.toFixed(1)}) scale(${mob ? 1.1 : 1.3})"><circle class="gl" cx="0" cy="10" r="11" fill="url(#gg${k % C.length})" style="animation-delay:-${d}s"/><rect x="-2.2" y="0" width="4.4" height="4" rx="1" fill="#3b3a33"/><path class="gb" d="M0 3.5c3.4 0 4.6 4 4.6 7.2 0 3.4-2.1 6.3-4.6 6.3s-4.6-2.9-4.6-6.3c0-3.2 1.2-7.2 4.6-7.2z" fill="${c}" style="animation-delay:-${d}s"/><ellipse cx="-1.5" cy="8" rx="1.1" ry="2.2" fill="#fff" opacity=".55"/></g>`;
+      k++;
+    }
+  }
+  const defs = C.map((c, i) => `<radialGradient id="gg${i}"><stop offset="0" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join('');
+  const old = document.querySelector('.garland'); if (old) old.remove();
+  bar.insertAdjacentHTML('beforeend', `<div class="garland" aria-hidden="true"><svg width="${W}" height="${sag + 34}" viewBox="0 0 ${W} ${sag + 34}"><defs>${defs}</defs><path d="${wire}" fill="none" stroke="#2c3a2f" stroke-width="1.6"/><path d="${wire}" fill="none" stroke="rgba(255,236,200,.12)" stroke-width=".6" transform="translate(0 -.6)"/>${bulbs}</svg></div>`);
+}
+/* снег: дальние мелкие снежинки, ближние крупные и мягкие, лёгкий ветер */
 function snowStart(cv) {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const x = cv.getContext('2d'); let W = 0, H = 0, F = [];
-  const mk = any => ({ x: Math.random() * W, y: any ? Math.random() * H : -6, r: 0.6 + Math.random() * 1.7, v: 0.12 + Math.random() * 0.4, s: Math.random() * 6.28, a: 0.18 + Math.random() * 0.4 });
+  const sp = document.createElement('canvas'); sp.width = sp.height = 32;
+  { const g = sp.getContext('2d'), rg = g.createRadialGradient(16, 16, 0, 16, 16, 16); rg.addColorStop(0, 'rgba(255,255,255,1)'); rg.addColorStop(0.35, 'rgba(240,247,255,.85)'); rg.addColorStop(1, 'rgba(230,240,255,0)'); g.fillStyle = rg; g.fillRect(0, 0, 32, 32); }
+  const mk = any => { const z = Math.pow(Math.random(), 1.6); return { x: Math.random() * (W + 80) - 40, y: any ? Math.random() * H : -12, z, r: 1.1 + z * 4.2, v: 0.35 + z * 1.25, s: Math.random() * 6.28, sw: 0.25 + Math.random() * 0.6, a: 0.35 + z * 0.55 }; };
   const size = () => {
     const dpr = Math.min(2, window.devicePixelRatio || 1); W = window.innerWidth; H = window.innerHeight;
     cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const n = Math.round(Math.min(70, Math.max(18, W * H / 24000)));
+    const n = Math.round(Math.min(230, Math.max(70, W * H / 6500)));
     while (F.length < n) F.push(mk(true)); F.length = n;
-    if (reduce) frame();
+    garlandBuild();
+    if (reduce) frame(0);
   };
-  const frame = () => { x.clearRect(0, 0, W, H); x.fillStyle = '#eef5ff'; for (const f of F) { x.globalAlpha = f.a; x.beginPath(); x.arc(f.x, f.y, f.r, 0, 6.283); x.fill(); } x.globalAlpha = 1; };
+  const frame = () => { x.clearRect(0, 0, W, H); for (const f of F) { x.globalAlpha = f.a; const d = f.r * 2; x.drawImage(sp, f.x - d, f.y - d, d * 2, d * 2); } x.globalAlpha = 1; };
   size(); if (!snowSized) { snowSized = true; window.addEventListener('resize', () => { const c = $('snow'); if (c && c._size) c._size(); }); }
   cv._size = size;
   if (reduce) return;
   let last = 0;
   const step = t => {
     snowRaf = requestAnimationFrame(step);
-    if (document.hidden || t - last < 33) return;
+    if (document.hidden) { last = 0; return; }
     const dt = last ? Math.min(3, (t - last) / 16.7) : 1; last = t;
-    for (const f of F) { f.y += f.v * dt; f.s += 0.012 * dt; f.x += Math.sin(f.s) * 0.22 * dt; if (f.y > H + 6 || f.x < -6 || f.x > W + 6) Object.assign(f, mk(false)); }
+    const wind = Math.sin(t / 5200) * 0.45 + Math.sin(t / 1900) * 0.15;
+    for (const f of F) { f.y += f.v * dt; f.s += 0.018 * dt; f.x += (Math.sin(f.s) * f.sw + wind * (0.4 + f.z)) * dt; if (f.y > H + 12 || f.x < -50 || f.x > W + 50) Object.assign(f, mk(false)); }
     frame();
   };
   snowRaf = requestAnimationFrame(step);
