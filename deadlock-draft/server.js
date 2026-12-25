@@ -42,6 +42,15 @@ let rosterIds = new Set(roster.map(h => h.id));
 let rosterSource = 'builtin';
 
 const httpsUrl = u => (typeof u === 'string' && /^https:\/\/[^\s"'<>]+$/.test(u) ? u : '');
+// Файл для игры (аддон): ссылка https и куда его положить. null — файла нет, false — ссылка не подходит
+function fileOf(f) {
+  const t = clean(f && f.url, 400);
+  if (!t) return null;
+  try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : 'https://' + t); return x.protocol === 'https:' && !x.username && !x.password && x.hostname.includes('.') && httpsUrl(x.href) ? { url: x.href.slice(0, 600), how: clean(f.how, 160) } : false; } catch (e) { return false; }
+}
+const FILE_BAD = 'Ссылка на файл должна начинаться с https://';
+// то, что остаётся за игроком, когда он записывается повторно или подтверждает готовность
+const keep = p => ({ ...(p && p.note ? { note: p.note } : {}), ...(p && p.file ? { file: true } : {}) });
 const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
 
@@ -407,7 +416,7 @@ function makeRoom(o) {
     acts: [], turnAt: 0, lobby: { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } }, next: '',
     pool: o.pool || {}, pd: { on: !!o.pd, order: o.order === 'snake' ? 'snake' : 'alt', size: 6, picks: [] }, imm: !!(o.pd && o.imm),
     reserve: RESERVES.includes(Number(o.reserve)) ? Number(o.reserve) : 0, bank: null,
-    startAt: o.startAt || 0, text: clean(o.text, 120), mainSize: o.pd && (o.startAt || o.reg) ? 12 : 0, reg: !!(o.pd && (o.reg || o.startAt)), rc: null,
+    startAt: o.startAt || 0, text: clean(o.text, 120), mainSize: o.pd && (o.startAt || o.reg) ? 12 : 0, reg: !!(o.pd && (o.reg || o.startAt)), rc: null, file: o.file || null,
   };
   if (d.reserve) d.bank = { A: d.reserve * 1000, B: d.reserve * 1000 };
   if (d.pd.on) for (const t of ['A', 'B']) if (d.cap[t]) d.pool[d.cap[t].uid] = { ...d.cap[t], ready: true, at: Date.now() };
@@ -644,7 +653,7 @@ function act(R, u, b) {
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
       const nb = !ex && u.acc && !canModerate(u) ? nsBlock(u.acc) : 0;
       if (nb) return 'У вас ' + NS_MAX + ' неявки за месяц, запись откроется ' + new Date(nb).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Если это ошибка, напишите админу.';
-      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...(ex && ex.note ? { note: ex.note } : {}) };
+      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...keep(ex) };
       return null;
     }
     case 'adjoin': {
@@ -684,6 +693,21 @@ function act(R, u, b) {
       if (t2) p.note = t2; else delete p.note;
       return null;
     }
+    case 'file': {
+      // Файл для игры прикладывает только тот, кому можно открывать запись: ссылку увидят все игроки
+      if (!canHostReg(u) || !(isHost || canModerate(u))) return 'Файл прикладывает хост записи или админ';
+      if (!d.mainSize) return 'Файл прикладывают к записи на кастомку';
+      const f = fileOf(b.file);
+      if (f === false) return FILE_BAD;
+      if (!f || !d.file || d.file.url !== f.url) for (const p of Object.values(d.pool)) delete p.file; // новый файл надо поставить заново
+      d.file = f; return null;
+    }
+    case 'gotfile': {
+      const p = d.pool[u.uid];
+      if (!d.file) return 'К этой игре файл не нужен';
+      if (!p) return 'Сначала запишитесь на игру';
+      p.file = true; return null;
+    }
     case 'msg': {
       // Сообщение всем в комнате от хоста или админа
       if (!isHost && !canModerate(u)) return 'Писать всем может хост или админ';
@@ -703,7 +727,7 @@ function act(R, u, b) {
       const isC = ['A', 'B'].some(x => d.cap[x] && d.cap[x].uid === u.uid);
       // Во время записи готовность не отмечается: она подтверждается, когда хост откроет лобби
       const rdy = d.status === 'reg' ? isC : typeof b.ready === 'boolean' ? b.ready : !(ex && ex.ready);
-      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now(), ...(ex && ex.note ? { note: ex.note } : {}) };
+      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now(), ...keep(ex) };
       if (d.status === 'pdraft' && !d.pool[u.uid].ready) pdMaybeEnd(d);
       return null;
     }
@@ -1434,6 +1458,7 @@ async function handle(req, res) {
         d.pool = d.pool && typeof d.pool === 'object' ? d.pool : {};
         d.pd = d.pd || { on: false, order: 'snake', size: 6, picks: [] };
         d.acts = Array.isArray(d.acts) ? d.acts : [];
+        d.file = fileOf(d.file) || null;
         d.lobby = d.lobby || { code: '', region: 'eu', note: '', slots: {}, ready: { A: false, B: false } };
         if (d.timer && (d.status === 'draft' || d.status === 'pdraft')) d.turnAt = Date.now();
         const R = { d, clients: new Set(), tm: null };
@@ -1686,7 +1711,9 @@ async function handle(req, res) {
     const names = { A: clean(b.names && b.names.A, 40) || 'Amber Hand', B: clean(b.names && b.names.B, 40) || 'Sapphire Flame' };
     const sa = Number(b.startAt) || 0;
     if (reg && !(sa > Date.now() && sa < Date.now() + REG_AHEAD)) return send(res, 400, { error: 'Укажите дату и время начала: не раньше текущего момента и не дальше 28 дней' });
-    const R = makeRoom({ host: u, seq, timer, names, pd: reg || b.playerDraft !== false, order: b.order, imm: !!b.imm, reg, startAt: reg ? sa : 0, text: reg ? b.text : '', reserve: timer ? Number(b.reserve) : 0 });
+    const file = reg ? fileOf(b.file) : null;
+    if (file === false) return send(res, 400, { error: FILE_BAD });
+    const R = makeRoom({ host: u, file, seq, timer, names, pd: reg || b.playerDraft !== false, order: b.order, imm: !!b.imm, reg, startAt: reg ? sa : 0, text: reg ? b.text : '', reserve: timer ? Number(b.reserve) : 0 });
     saveSoon();
     let tgr;
     if (reg && b.tg && tgOn()) { if (limited('tg:' + u.uid, 60000)) tgr = 'карточку можно отправлять раз в минуту'; else try { await tgPost(R); tgr = 'ok'; } catch (e) { tgr = e.message; rate.delete('tg:' + u.uid); } }
@@ -1791,7 +1818,7 @@ async function handle(req, res) {
       if (d.next && rooms.has(d.next)) return send(res, 200, { code: d.next });
       const pool = {};
       for (const [k, p] of Object.entries(d.pool || {})) pool[k] = { ...p, ready: false };
-      const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, reserve: d.reserve, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, imm: d.imm, pool });
+      const N = makeRoom({ host: u, seq: d.seq, timer: d.timer, reserve: d.reserve, names: d.names, cap: { A: d.cap.A, B: d.cap.B }, flip: !d.flip, pd: pdOn(d), order: d.pd && d.pd.order, imm: d.imm, pool, file: d.file });
       d.next = N.d.code;
       if (d.mainSize) { N.d.mainSize = d.mainSize; for (const p of Object.values(N.d.pool)) if (!teamOf(d, p.uid)) p.ready = !!(d.pool[p.uid] && d.pool[p.uid].ready); } // запасные переходят в реванш вместе со всеми
       broadcast(R);
