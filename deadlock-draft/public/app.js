@@ -877,11 +877,11 @@ async function createRoom(b, o) {
   if (j.error) { say(j.error); return; }
   regClose(); go('/r/' + j.code); if (o.reg) { loadFlags(); toast(!j.tg ? 'Запись открыта. Скопируйте приглашение и отправьте его в Telegram' : j.tg === 'ok' ? 'Запись открыта, карточка отправлена в Telegram' : 'Запись открыта, но карточка в Telegram не ушла: ' + j.tg); }
 }
-/* плашка Ultra Ability на главной. Мод качают со страницы автора: он просит спрашивать разрешение, прежде чем раздавать файл на других сайтах */
-const ULTRA = { url: 'https://gamebanana.com/mods/658505', how: 'Распаковать и положить pak07_dir.vpk в Deadlock/game/citadel/addons' };
+/* плашка Ultra Ability на главной. Файл раздаём с разрешения автора мода (FoxersF), рядом ссылка на его страницу */
+const ULTRA = { file: '/files/pak07_dir.rar', url: 'https://gamebanana.com/mods/658505', how: 'Распаковать и положить pak07_dir.vpk в Deadlock/game/citadel/addons' };
 const ultraHTML = () => `<section class="panel ultra" aria-labelledby="ultrat"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="r" d="M24 2.5 45.5 24 24 45.5 2.5 24z"/><path class="r2" d="M24 8 40 24 24 40 8 24z"/><path class="b" d="M26.5 11.5 15.5 26h7l-1.5 10.5L32.5 22h-7z"/></svg>
     <h2 class="ut" id="ultrat">Ultra Ability</h2>
-    <a class="btn pri" href="${ULTRA.url}" target="_blank" rel="noopener">Скачать с GameBanana</a>
+    <div class="btns"><a class="btn pri" href="${ULTRA.file}" download>Скачать · 61 МБ</a><a class="btn ghost" href="${ULTRA.url}" target="_blank" rel="noopener">GameBanana</a></div>
     <details class="uhow"><summary>Как установить</summary><ol>
       <li>Скачайте архив и распакуйте его. Внутри один файл: <b>pak07_dir.vpk</b>.</li>
       <li>В Steam нажмите на Deadlock правой кнопкой: «Управление» → «Просмотреть локальные файлы». Откройте <b>game</b>, затем <b>citadel</b>.</li>
@@ -1610,7 +1610,7 @@ document.addEventListener('click', async e => {
   else if (a === 'regclose') regClose();
   else if (a === 'fileclose') fileClose();
   else if (a === 'ultracopy') copy('Game citadel/addons', 'Строка скопирована');
-  else if (a === 'ultrafill') { $('furl').value = ULTRA.url; $('fhow').value = ULTRA.how; $('fhow').hidden = false; }
+  else if (a === 'ultrafill') { $('furl').value = location.origin + ULTRA.file; $('fhow').value = ULTRA.how; $('fhow').hidden = false; }
   else if (a === 'prole') roleDo(b.dataset.r);
   else if (a === 'even') { b.disabled = true; const j = await act({ type: 'even' }); b.disabled = false; if (!j.error) toast('Команды собраны'); }
   else if (a === 'copystream') copy(location.origin + '/stream', 'Ссылка для OBS скопирована. Она одна на все кастомки');

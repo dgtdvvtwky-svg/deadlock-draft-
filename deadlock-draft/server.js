@@ -1220,7 +1220,10 @@ function limited(key, ms) {
 }
 // Значки для установки сайта на телефон (PNG лежат в icons.js как base64)
 let ICONS = {}; try { ICONS = require('./icons.js'); } catch (e) { /* нет значков */ }
+// Большие файлы лежат в ветке files на GitHub: сервер сайта маленький, раздавать десятки мегабайт сам он не должен
+const BIG_FILES = { '/files/pak07_dir.rar': 'https://raw.githubusercontent.com/dgtdvvtwky-svg/deadlock-draft-/files/pak07_dir.rar' };
 function serveStatic(req, res, p) {
+  if (Object.hasOwn(BIG_FILES, p)) { res.writeHead(302, { Location: BIG_FILES[p], 'Cache-Control': 'no-cache', ...SEC_HEADERS }); res.end(); return; }
   if (ICONS[p]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS }); res.end(Buffer.from(ICONS[p], 'base64')); return; }
   let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|stream|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
   if (f.startsWith('/files/')) { try { f = decodeURIComponent(f); } catch (e) { f = '/нет'; } if (f.includes('\0')) f = '/нет'; } // у файлов для скачивания бывают пробелы и кириллица в имени
