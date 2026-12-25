@@ -1768,8 +1768,11 @@ async function handle(req, res) {
   }
 
   if (p === '/api/stream' && M === 'GET') {
-    // Экран для стрима всегда показывает самую новую кастомку, у которой уже открыто лобби
-    const q = clean(url.searchParams.get('room'), 6).toUpperCase(), R = q ? rooms.get(q) : [...rooms.values()].filter(x => x.d.mainSize && x.d.status !== 'reg' && Date.now() - x.d.updatedAt < 6 * 3600e3).sort((a, b) => b.d.createdAt - a.d.createdAt)[0];
+    // Экран для стрима: идущий драфт, сначала кастомка по записи, потом быстрый драфт хоста, админа или стримера. Быстрые драфты посторонних не показываем
+    const q = clean(url.searchParams.get('room'), 6).toUpperCase();
+    const own = d => { const acc = accOfUid(d.host); return !!d.mainSize || canHostReg({ uid: d.host, acc }) || !!(admin.streamers && admin.streamers[acc]); };
+    const live = d => ['pdraft', 'wait', 'draft'].includes(d.status) || (d.status === 'done' && Date.now() - d.turnAt < 60e3);
+    const R = q ? rooms.get(q) : [...rooms.values()].filter(x => x.d.status !== 'reg' && Date.now() - x.d.updatedAt < 6 * 3600e3 && own(x.d)).sort((a, b) => live(b.d) - live(a.d) || !!b.d.mainSize - !!a.d.mainSize || b.d.createdAt - a.d.createdAt)[0];
     return send(res, 200, { code: R ? R.d.code : '' });
   }
   if (p === '/api/rooms' && M === 'GET') {
