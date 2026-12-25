@@ -835,7 +835,7 @@ function regOpen() {
 }
 /* файл для игры: ссылка и место, куда его положить. Второе поле появляется, когда есть ссылка */
 const fileIn = f => `<input id="furl" maxlength="400" autocomplete="off" inputmode="url" aria-label="Ссылка на файл для игры" placeholder="Ссылка на файл для игры (если нужен)" value="${esc(f ? f.url : '')}">
-    <input id="fhow" maxlength="160" autocomplete="off" aria-label="Куда положить файл" placeholder="Куда его положить" value="${esc(f ? f.how : '')}"${f ? '' : ' hidden'}>`;
+    <input id="fhow" maxlength="160" autocomplete="off" aria-label="Куда положить файл" placeholder="Куда его положить" value="${esc(f ? f.how : '')}"${f ? '' : ' hidden'}>${f ? '' : '<div class="chips"><button type="button" class="chip" data-a="ultrafill">Нужен Ultra Ability</button></div>'}`;
 const fileVal = () => ({ url: $('furl').value.trim(), how: $('fhow').value.trim() });
 const fileHost = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
 const fileOk = p => (room.file && p.file ? ' <span class="pnote" title="Файл для игры установлен">файл ✓</span>' : '');
@@ -877,11 +877,17 @@ async function createRoom(b, o) {
   if (j.error) { say(j.error); return; }
   regClose(); go('/r/' + j.code); if (o.reg) { loadFlags(); toast(!j.tg ? 'Запись открыта. Скопируйте приглашение и отправьте его в Telegram' : j.tg === 'ok' ? 'Запись открыта, карточка отправлена в Telegram' : 'Запись открыта, но карточка в Telegram не ушла: ' + j.tg); }
 }
-/* плашка Ultra Ability на главной. Файл кладём в public/files/ и пишем сюда его имя, до этого вместо кнопки «Скоро» */
-const ULTRA = { file: '', how: '' };
+/* плашка Ultra Ability на главной. Мод качают со страницы автора: он просит спрашивать разрешение, прежде чем раздавать файл на других сайтах */
+const ULTRA = { url: 'https://gamebanana.com/mods/658505', how: 'Распаковать и положить pak07_dir.vpk в Deadlock/game/citadel/addons' };
 const ultraHTML = () => `<section class="panel ultra" aria-labelledby="ultrat"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="r" d="M24 2.5 45.5 24 24 45.5 2.5 24z"/><path class="r2" d="M24 8 40 24 24 40 8 24z"/><path class="b" d="M26.5 11.5 15.5 26h7l-1.5 10.5L32.5 22h-7z"/></svg>
-    <div class="ut"><h2 id="ultrat">Ultra Ability</h2>${ULTRA.how ? `<p>${esc(ULTRA.how)}</p>` : ''}</div>
-    ${ULTRA.file ? `<a class="btn pri" href="/files/${encodeURIComponent(ULTRA.file)}" download>Скачать файл</a>` : '<span class="pill">Скоро</span>'}</section>`;
+    <h2 class="ut" id="ultrat">Ultra Ability</h2>
+    <a class="btn pri" href="${ULTRA.url}" target="_blank" rel="noopener">Скачать с GameBanana</a>
+    <details class="uhow"><summary>Как установить</summary><ol>
+      <li>Скачайте архив и распакуйте его. Внутри один файл: <b>pak07_dir.vpk</b>.</li>
+      <li>В Steam нажмите на Deadlock правой кнопкой: «Управление» → «Просмотреть локальные файлы». Откройте <b>game</b>, затем <b>citadel</b>.</li>
+      <li>Положите файл в папку <b>addons</b>. Если её нет, создайте.</li>
+      <li>Если ставите моды впервые: сделайте копию файла <b>gameinfo.gi</b> в папке citadel, откройте его Блокнотом, найдите <b>SearchPaths</b> и первой строкой внутри скобок вставьте <button class="chip" data-a="ultracopy" title="Скопировать">Game citadel/addons</button></li>
+      <li>Перезапустите игру. Если после обновления Deadlock мод пропал, повторите шаг 4.</li></ol></details></section>`;
 function homeView() {
   $('app').innerHTML = `<section class="nhero">
    <img class="pocket" src="/art/pocket-960.webp" width="960" height="1200" alt="Pocket в клубе на перекрёстках Нью-Йорка" fetchpriority="high" decoding="async">
@@ -1603,6 +1609,8 @@ document.addEventListener('click', async e => {
   else if (a === 'regopen') { if (await needNick()) regOpen(); }
   else if (a === 'regclose') regClose();
   else if (a === 'fileclose') fileClose();
+  else if (a === 'ultracopy') copy('Game citadel/addons', 'Строка скопирована');
+  else if (a === 'ultrafill') { $('furl').value = ULTRA.url; $('fhow').value = ULTRA.how; $('fhow').hidden = false; }
   else if (a === 'prole') roleDo(b.dataset.r);
   else if (a === 'even') { b.disabled = true; const j = await act({ type: 'even' }); b.disabled = false; if (!j.error) toast('Команды собраны'); }
   else if (a === 'copystream') copy(location.origin + '/stream', 'Ссылка для OBS скопирована. Она одна на все кастомки');
