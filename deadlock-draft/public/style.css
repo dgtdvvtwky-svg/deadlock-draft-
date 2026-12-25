@@ -904,8 +904,8 @@ body[data-view=home]{--bh:min(860px,calc(100vh + 120px));--bw:max(100vw,calc(var
 /* v54: плашка Ultra Ability */
 .ultra{display:flex;align-items:center;gap:16px;padding:16px 20px;margin:16px 0;border-color:rgba(217,178,106,.4);background:linear-gradient(100deg,rgba(58,46,24,.95),rgba(20,29,26,.95) 55%)}
 .ultra svg{flex:none;width:52px;height:52px}.ultra .r{fill:rgba(12,18,16,.8);stroke:var(--gold-2);stroke-width:1.5}.ultra .r2{fill:none;stroke:var(--gold-2);stroke-width:.8;opacity:.5}.ultra .b{fill:#8FE3A6}
-.ultra .ut{flex:1 1 auto;min-width:0}.ultra h2{margin:0;font-size:28px;line-height:1.1;color:var(--gold-2)}.ultra p{margin:4px 0 0}.ultra .btn{flex:none;text-decoration:none}
-@media(max-width:700px){.ultra{padding:14px;gap:12px}.ultra svg{width:42px;height:42px}.ultra h2{font-size:24px}.ultra:has(.btn){flex-wrap:wrap}.ultra:has(.btn) .ut{flex-basis:calc(100% - 60px)}.ultra .btn{flex:1 1 100%;justify-content:center}}
+.ultra{flex-wrap:wrap}.ultra .ut{flex:1 1 0;min-width:0}.ultra h2{margin:0;font-size:28px;line-height:1.1;color:var(--gold-2)}.ultra p{margin:4px 0 0}.ultra .btn{flex:none;text-decoration:none}
+@media(max-width:700px){.ultra{padding:14px;gap:12px}.ultra svg{width:42px;height:42px}.ultra h2{font-size:24px}.ultra .ut{flex-basis:calc(100% - 60px)}.ultra .btn{flex:1 1 100%;justify-content:center}}
 
 /* v55: роли, ровные команды, достижения, экран для стрима */
 .rolep{display:flex;flex-wrap:wrap;gap:8px;flex:1 1 100%}.card.pool .rolep{margin:0 0 12px}
@@ -941,3 +941,4 @@ body[data-view=stream]>:not(.app){display:none!important}body[data-view=stream] 
 .ovm>b{font:600 3.4vw/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--tc)}.ovm>b:empty{display:none}.ovm>b.low{color:var(--ban)}.ovw{font-size:1.05vw;line-height:1.25;color:var(--ink)}.ovw i{font-style:normal;color:var(--tc)}
 @media(max-width:700px){.pmainc>.ptabs{overflow-x:auto;scrollbar-width:none}.pmainc>.ptabs .ptab{flex:1 0 auto;padding:0 12px}.achr{justify-content:flex-start;gap:4px;margin-left:-4px;padding:0 4px}}
 .pmainc{scroll-margin-top:96px}@media(max-width:700px){.pmainc{scroll-margin-top:124px}}
+.uhow{flex:1 1 100%}.uhow ol{margin:8px 0 4px;padding-left:22px;display:grid;gap:8px;max-width:75ch}.uhow b{font-weight:600;color:var(--gold-2)}.uhow .chip{min-height:30px;padding:0 12px;vertical-align:middle}
