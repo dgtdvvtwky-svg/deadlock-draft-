@@ -683,7 +683,7 @@ function go(path) { if (location.pathname !== path) history.pushState(null, '', 
 function route() {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(location.pathname);
   if (es) { es.close(); es = null; }
-  regClose(); clearInterval(listT); delete document.body.dataset.st; room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
+  regClose(); fileClose(); clearInterval(listT); delete document.body.dataset.st; room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
   const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname);
   if (m) { view = 'room'; code = m[1].toUpperCase(); shell(); connect(); }
   else if (/^\/stats\/?$/.test(location.pathname)) { view = 'stats'; code = null; statsView(); }
@@ -740,11 +740,46 @@ function regOpen() {
     <div class="satq">${CAL}<select id="satd" aria-label="День начала">${satDays()}</select><select id="satt" aria-label="Время начала по Москве"></select><span class="satz">МСК</span></div>
     <p class="mu regyou" id="regyou"></p>
     <input id="regtext" maxlength="120" autocomplete="off" aria-label="Текст объявления" placeholder="Текст объявления (можно пустым)">
+    ${fileIn(null)}
     <img class="regcard" id="regcard" width="1280" height="720" alt="">
     ${FLAGS.tg ? '<label class="chk"><input type="checkbox" id="regtg" checked> Отправить карточку в Telegram</label>' : ''}
     <p class="bad" id="regerr" role="alert" hidden></p>
     <div class="btns"><button class="pri" data-a="regcreate">Открыть запись</button><button class="ghost" data-a="regclose">Отмена</button></div></div>`;
   satPaint(); D.showModal();
+}
+/* файл для игры: ссылка и место, куда его положить. Второе поле появляется, когда есть ссылка */
+const fileIn = f => `<input id="furl" maxlength="400" autocomplete="off" inputmode="url" aria-label="Ссылка на файл для игры" placeholder="Ссылка на файл для игры (если нужен)" value="${esc(f ? f.url : '')}">
+    <input id="fhow" maxlength="160" autocomplete="off" aria-label="Куда положить файл" placeholder="Куда его положить" value="${esc(f ? f.how : '')}"${f ? '' : ' hidden'}>`;
+const fileVal = () => ({ url: $('furl').value.trim(), how: $('fhow').value.trim() });
+const fileHost = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return ''; } };
+const fileOk = p => (room.file && p.file ? ' <span class="pnote" title="Файл для игры установлен">файл ✓</span>' : '');
+function fileDlg(kind, html) {
+  let D = $('filedlg');
+  if (!D) { D = document.createElement('dialog'); D.id = 'filedlg'; D.className = 'dlg'; D.setAttribute('aria-labelledby', 'filedt'); document.body.append(D); D.addEventListener('click', e => { if (e.target === D) D.close(); }); }
+  D.dataset.kind = kind; D.innerHTML = `<div class="dlgin"><h2 id="filedt">Файл для игры</h2>${html}</div>`;
+  if (!D.open) D.showModal();
+}
+const fileClose = () => { const D = $('filedlg'); if (D && D.open) D.close(); };
+const fileEdit = () => fileDlg('edit', `${fileIn(room.file)}<p class="bad" id="fileerr" role="alert" hidden></p>
+    <div class="btns"><button class="pri" data-a="filesave">Сохранить</button>${room.file ? '<button class="ghost" data-a="filedel">Убрать файл</button>' : ''}<button class="ghost" data-a="fileclose">Отмена</button></div>`);
+const fileGet = () => `<a class="btn pri" href="${esc(room.file.url)}" target="_blank" rel="noopener noreferrer">Скачать с ${esc(fileHost(room.file.url))}</a>`;
+// окно напоминает один раз при записи и ещё раз, когда лобби создано и игрок подтвердил готовность
+let fileSeen = {};
+function fileAsk() {
+  const D = $('filedlg'), p = myP(), f = room.file, S = room.status;
+  if (D && D.open && D.dataset.kind === 'ask' && (!f || !p || p.file)) D.close();
+  if (!f || !p || p.file || !safeUrl(f.url) || !['reg', 'gather', 'pdraft', 'wait'].includes(S) || (S !== 'reg' && !p.ready)) return;
+  const k = code + (S === 'reg' ? ':1:' : ':2:') + f.url;
+  if (fileSeen[k] || document.querySelector('dialog[open],.takstop,.coin-x')) return;
+  fileSeen[k] = 1; try { if (sessionStorage.getItem('dlk_f:' + k)) return; sessionStorage.setItem('dlk_f:' + k, '1'); } catch (e) { /* без памяти вкладки */ }
+  fileDlg('ask', `${f.how ? `<p>${esc(f.how)}</p>` : ''}<div class="btns">${fileGet()}<button data-a="filegot">Я установил</button><button class="ghost" data-a="fileclose">Позже</button></div>`);
+}
+/* полоса файла в комнате: видна на всех этапах, пока игра не кончилась */
+function fileHTML() {
+  const f = room.file; if (!f || !safeUrl(f.url) || room.status === 'done') return '';
+  const p = myP(), can = canHostReg() && (isHost() || me.mod), main = poolL().filter(x => !x.bench && !String(x.uid).startsWith('bot:')), no = main.filter(x => !x.file);
+  const sum = can && main.length ? `<span class="mu">${no.length ? `Установили ${main.length - no.length} из ${main.length}${room.status !== 'reg' && no.length < 7 ? ', ждём: ' + no.map(x => esc(x.nick)).join(', ') : ''}` : 'Установили все'}</span>` : '';
+  return `<div class="note filebar"><div class="fbt"><b>Файл для игры</b>${f.how ? `<span>${esc(f.how)}</span>` : ''}${sum}</div><div class="btns">${p && p.file ? '<span class="regok">Установлен ✓</span>' : ''}<a class="btn small" href="${esc(f.url)}" target="_blank" rel="noopener noreferrer">Скачать с ${esc(fileHost(f.url))}</a>${p && !p.file ? '<button class="pri small" data-a="filegot">Я установил</button>' : ''}${can ? '<button class="ghost small" data-a="fileedit">Изменить</button>' : ''}</div></div>`;
 }
 const regClose = () => { const D = $('regdlg'); if (D && D.open) D.close(); };
 async function createRoom(b, o) {
@@ -851,6 +886,7 @@ function shell() {
    <div class="code"><b>#${esc(code)}</b><button class="small" data-a="copylink">Скопировать приглашение</button></div><span class="pill" id="rstat"></span><span class="pill imm" id="rimm" hidden>Immortal Draft</span><button class="small ghost" data-a="mute" id="mutebtn" title="Звук, когда наступает ваш ход">${muted ? 'Звук выкл' : 'Звук вкл'}</button><div class="viewers" id="viewers"></div></div>
   <div class="note" id="note">Подключаемся к комнате…</div>
   <div id="stepsC" hidden></div>
+  <div id="fileC" hidden></div>
   <div class="tbar" id="tbar" hidden></div>
   <div id="pairsC" hidden></div>
   <div id="rmsgV" hidden></div>
@@ -1221,9 +1257,9 @@ function poolHTML() {
   const rows = list.map(p => {
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc), t = teamOf(p.uid);
-    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём подтверждения</span>' : '<span class="mu">Не готов</span>');
+    const status = t ? `<span class="tag ${t}">${esc(tname(t))}</span>` : (p.ready ? '<span class="okc">Готов</span>' : rcLeft() ? '<span class="wtc">Ждём</span>' : '<span class="mu">Не готов</span>');
     const action = !t && able && p.ready ? `<button class="small pri" data-a="ppick" data-u="${esc(p.uid)}">Взять</button>` : !t && host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '';
-    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '');
+    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '') + fileOk(p);
     const st = d && d.matches ? `<span class="pnum">${d.matches} игр · ${pct(d.wins, d.matches)}%</span>` : '';
     return `<div class="prow ${t ? 'in' : p.ready ? '' : 'nr'}">
       <div class="pc"><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}" title="${p.online ? 'в сети' : 'не в сети'}"></i></span><span class="pnm">${nm}${p.uid === me.uid ? '<span class="mu sm">вы</span>' : ''}</span></div>
@@ -1246,7 +1282,7 @@ function benchHTML() {
   if (!L.length && !ctl) return '';
   const sub = host && teams && L.length ? (room.nextUp ? `<div class="subrow"><select id="subw" aria-label="Кого заменить"><option value="">Кого заменить…</option>${['A', 'B'].map(t => `<optgroup label="${esc(tname(t))}">${teamUids(t).map(u => pcard(u)).filter(Boolean).map(p => `<option value="${esc(p.uid)}">${esc(p.nick)}</option>`).join('')}</optgroup>`).join('')}</select><button class="small" data-a="subgo">Заменить на ${esc(room.nextUp)}</button></div>` : '<p class="mu">Сейчас никто из запасных не на месте.</p>') : '';
   return `<section class="card bench"><div class="poolhead"><h2>Запасные: ${L.length}</h2><div class="btns">${ctl}</div></div>
-    ${L.length ? `<ol class="bnl">${L.map(p => { if (p.acc) loadStats(p.acc); return `<li${p.uid === me.uid ? ' class="me"' : ''}><span class="rgn">${p.bench}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span><span class="rgnm">${nickB(p)}${p.note ? ` <span class="pnote">${esc(p.note)}</span>` : ''}</span><span class="prk">${p.acc ? rankHTML(p.acc) || '' : ''}</span><span class="${p.ready && p.online ? 'okc' : 'mu'}">${!p.online ? 'отошёл' : p.ready ? 'на месте' : 'не подтвердил'}</span>${host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '<span></span>'}</li>`; }).join('')}</ol>` : '<p class="mu">Пока никого</p>'}${sub}</section>`;
+    ${L.length ? `<ol class="bnl">${L.map(p => { if (p.acc) loadStats(p.acc); return `<li${p.uid === me.uid ? ' class="me"' : ''}><span class="rgn">${p.bench}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span><span class="rgnm">${nickB(p)}${p.note ? ` <span class="pnote">${esc(p.note)}</span>` : ''}${fileOk(p)}</span><span class="prk">${p.acc ? rankHTML(p.acc) || '' : ''}</span><span class="${p.ready && p.online ? 'okc' : 'mu'}">${!p.online ? 'отошёл' : p.ready ? 'на месте' : 'не подтвердил'}</span>${host && p.uid !== me.uid ? `<button class="small ghost" data-a="kick" data-u="${esc(p.uid)}">Убрать</button>` : '<span></span>'}</li>`; }).join('')}</ol>` : '<p class="mu">Пока никого</p>'}${sub}</section>`;
 }
 function benchPaint() {
   let el = $('benchC'); if (!el) { el = document.createElement('div'); el.id = 'benchC'; $('board').insertAdjacentElement('afterend', el); benchKey = ''; }
@@ -1264,14 +1300,14 @@ function regHTML() {
   const me1 = !mine
     ? '<button class="pri big mfix" data-a="pjoin">' + (pl.length >= M ? 'Записаться в запас' : 'Записаться') + '</button>'
     : `<span class="regok">${mine.bench ? `Вы ${mine.bench}-й в запасе ✓` : 'Вы записаны ✓'}</span><button class="ghost small" data-a="pleave">Отписаться</button><label class="rgnote"><input id="pnote" maxlength="40" autocomplete="off" aria-label="Пожелания: роль или герои" placeholder="Роль или герои: саппорт, Виндикта" value="${esc(mine.note || '')}"></label>`;
-  const hostBox = host ? `<div class="reghost"><div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button><button class="ghost small" data-a="reglist" ${pl.length ? '' : 'disabled'}>Скопировать список для Discord</button>${FLAGS.tg && !room.tg && st ? '<button class="ghost small" data-a="tgsend">Отправить в Telegram</button>' : ''}${botBtns()}<button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно отменить?' : 'Отменить запись'}</button></div></div>` : '';
+  const hostBox = host ? `<div class="reghost"><div class="btns"><button class="pri" data-a="open" ${pl.length >= 2 ? '' : 'disabled'}>Создать лобби</button><button class="ghost small" data-a="reglist" ${pl.length ? '' : 'disabled'}>Скопировать список для Discord</button>${FLAGS.tg && !room.tg && st ? '<button class="ghost small" data-a="tgsend">Отправить в Telegram</button>' : ''}${!room.file && canHostReg() ? '<button class="ghost small" data-a="fileedit">Добавить файл для игры</button>' : ''}${botBtns()}<button class="ghost small" data-a="regdel">${regDelArm > Date.now() ? 'Точно отменить?' : 'Отменить запись'}</button></div></div>` : '';
   let rows = '', n = 0;
   for (const p of pl) {
     if (!n || n === M) rows += `<div class="rgsep">${n ? 'Запасные' : 'Основной состав'}</div>`;
     n++;
     if (p.acc) loadStats(p.acc);
     const d = sd(p.acc);
-    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '');
+    const nm = nickB(p) + (p.byAdmin ? ' <span class="ptag" title="Место занял владелец сайта">записан админом</span>' : '') + (p.note ? ` <span class="pnote" title="Пожелание игрока">${esc(p.note)}</span>` : '') + fileOk(p);
     rows += `<div class="rgrow"><span class="rgn">${n > M ? n - M : n}</span><span class="avw">${avatar(p, 's') || '<span class="av s"></span>'}<i class="dot ${p.online ? 'on' : ''}"></i></span>
       <span class="rgnm">${nm}${p.uid === me.uid ? ' <span class="mu sm">вы</span>' : ''}</span>
       <span class="prk">${p.acc ? rankHTML(p.acc) || (d ? '<span class="mu sm">нет ранга</span>' : '<span class="mu sm">…</span>') : '<span class="mu sm">гость</span>'}</span>
@@ -1348,6 +1384,7 @@ function render() {
   coinCheck(); adregShow(); rmsgShow();
   { const hp = $('hostP'); if (hp) hp.hidden = $('adregC').hidden && $('rmsgC').hidden; }
   { const sh = stepsHTML(); const sc = $('stepsC'); if (sc && sc.innerHTML !== sh) sc.innerHTML = sh; if (sc) sc.hidden = !sh; }
+  { const fh = fileHTML(), fc = $('fileC'); if (fc) { if (fc.innerHTML !== fh) fc.innerHTML = fh; fc.hidden = !fh; } fileAsk(); }
   const tb = tbarHTML(); $('tbar').innerHTML = tb; $('tbar').hidden = !tb;
   const ph = pairsHTML(); if ($('pairsC').innerHTML !== ph) $('pairsC').innerHTML = ph; $('pairsC').hidden = !ph;
   if (ph && room.pairs) { const k = code + ':' + room.pairs.n; if (pairsSeen !== k) { pairsSeen = k; if (Date.now() + offset - room.pairs.at < 15e3) { const el = $('pairsC').firstElementChild; if (el) { el.classList.remove('fresh'); void el.offsetWidth; el.classList.add('fresh'); } } } }
@@ -1456,10 +1493,18 @@ document.addEventListener('click', async e => {
   else if (a === 'sqclr') { hSeq = []; hPre = 'custom'; $('fmt').value = 'custom'; seqPaint(); }
   else if (a === 'regopen') { if (await needNick()) regOpen(); }
   else if (a === 'regclose') regClose();
+  else if (a === 'fileclose') fileClose();
+  else if (a === 'fileedit') fileEdit();
+  else if (a === 'filegot') { b.disabled = true; const j = await act({ type: 'gotfile' }); b.disabled = false; if (!j.error) { fileClose(); toast('Отмечено: файл установлен'); } }
+  else if (a === 'filesave' || a === 'filedel') {
+    const f = a === 'filedel' ? { url: '' } : fileVal(); b.disabled = true;
+    const j = await api('/api/rooms/' + code + '/act', { type: 'file', file: f }); b.disabled = false;
+    if (j.error) { $('fileerr').textContent = j.error; $('fileerr').hidden = false; } else { fileClose(); toast(f.url ? 'Файл приложен к игре' : 'Файл убран'); }
+  }
   else if (a === 'regcreate') {
     const t = Number($('satt').value);
     if (t <= Date.now() + hoff) { $('satd').innerHTML = satDays(); satPaint(); $('regerr').textContent = 'Это время уже прошло, выберите другое'; $('regerr').hidden = false; return; }
-    await createRoom(b, { reg: true, startAt: t, text: $('regtext').value.trim(), tg: !!($('regtg') && $('regtg').checked) });
+    await createRoom(b, { reg: true, startAt: t, text: $('regtext').value.trim(), file: fileVal(), tg: !!($('regtg') && $('regtg').checked) });
   }
   else if (a === 'tgsend') { b.disabled = true; const j = await act({ type: 'tg' }); if (!j.error) toast('Карточка отправлена в Telegram'); }
   else if (a === 'tgcheck') { b.disabled = true; const j = await api('/api/admin/tg', {}); b.disabled = false; $('tgst').textContent = j.error || 'Бот подключён и может писать в «' + j.title + '»'; }
@@ -1595,7 +1640,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') pcardClose()
 document.addEventListener('focusin', e => { if (e.target && e.target.id === 'hsearch') hsLoad(); });
 document.addEventListener('submit', e => { if (e.target && e.target.id === 'hsf') { e.preventDefault(); hsGo(); } });
 document.addEventListener('change', e => { if (e.target && e.target.id === 'hsearch' && HSN && HSN.some(x => x.nick === e.target.value)) hsGo(); });
-document.addEventListener('input', e => { if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } if (e.target.id === 'stq' && SV) { stQ = e.target.value; const sb = $('stbody'); if (sb) sb.innerHTML = stPlayersRows(); } if (e.target.id === 'adq' && AD) { adQ = e.target.value; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); } });
+document.addEventListener('input', e => { if (e.target.id === 'furl' && e.target.value.trim()) $('fhow').hidden = false; if (e.target.id === 'q') { q = e.target.value; $('grid').innerHTML = gridHTML(); } if (e.target.id === 'stq' && SV) { stQ = e.target.value; const sb = $('stbody'); if (sb) sb.innerHTML = stPlayersRows(); } if (e.target.id === 'adq' && AD) { adQ = e.target.value; const l = document.querySelector('.adl'); if (l) l.innerHTML = adList(); } });
 document.addEventListener('change', e => {
   /* выбор дня и времени — в окне записи */
   const el = e.target, id = el.id;

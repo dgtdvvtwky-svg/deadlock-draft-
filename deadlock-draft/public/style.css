@@ -896,3 +896,7 @@ body[data-view=home]{--bh:min(860px,calc(100vh + 120px));--bw:max(100vw,calc(var
 .bnl .prk{grid-area:auto}
 .nycd b.w{font-size:31px}
 @media(max-width:700px){.nycd b.w{font-size:21.5px}}
+
+/* v53: файл для игры */
+.filebar{justify-content:space-between;gap:12px 20px}.filebar .fbt{display:grid;gap:2px;flex:1 1 260px;min-width:0;overflow-wrap:anywhere}.filebar b{font-weight:600;color:var(--gold-2)}.filebar .btns{align-items:center}.filebar .btn,.dlgin .btn{text-decoration:none}
+.dlgin .btns .btn.pri{overflow-wrap:anywhere;text-align:center}
