@@ -1161,6 +1161,7 @@ let ICONS = {}; try { ICONS = require('./icons.js'); } catch (e) { /* нет з�
 function serveStatic(req, res, p) {
   if (ICONS[p]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS }); res.end(Buffer.from(ICONS[p], 'base64')); return; }
   let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
+  if (f.startsWith('/files/')) { try { f = decodeURIComponent(f); } catch (e) { f = '/нет'; } if (f.includes('\0')) f = '/нет'; } // у файлов для скачивания бывают пробелы и кириллица в имени
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
   fs.readFile(f, (err, buf) => {
