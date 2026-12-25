@@ -942,3 +942,4 @@ body[data-view=stream]>:not(.app){display:none!important}body[data-view=stream] 
 @media(max-width:700px){.pmainc>.ptabs{overflow-x:auto;scrollbar-width:none}.pmainc>.ptabs .ptab{flex:1 0 auto;padding:0 12px}.achr{justify-content:flex-start;gap:4px;margin-left:-4px;padding:0 4px}}
 .pmainc{scroll-margin-top:96px}@media(max-width:700px){.pmainc{scroll-margin-top:124px}}
 .uhow{flex:1 1 100%}.uhow ol{margin:8px 0 4px;padding-left:22px;display:grid;gap:8px;max-width:75ch}.uhow b{font-weight:600;color:var(--gold-2)}.uhow .chip{min-height:30px;padding:0 12px;vertical-align:middle}
+@media(max-width:700px){.ultra>.btns{flex:1 1 100%}.ultra>.btns .btn{flex:1 1 auto}}
