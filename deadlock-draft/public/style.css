@@ -923,19 +923,20 @@ body[data-view=home]{--bh:min(860px,calc(100vh + 120px));--bw:max(100vw,calc(var
 .achb{height:4px;margin-top:4px;border-radius:4px;background:linear-gradient(90deg,var(--gold) var(--w),rgba(255,255,255,.09) 0)}
 .achr{display:flex;flex-wrap:wrap;gap:6px;width:max-content;max-width:100%;min-height:0;margin-top:4px;padding:4px;background:none;box-shadow:none}.achr>span{display:block}
 /* экран для стрима: всё в долях ширины, поэтому одинаково при любом размере источника в OBS */
-html:has(body[data-view=stream]),body[data-view=stream]{background:none!important;overflow:hidden}
+html.ovpage,html.ovpage body{background:transparent!important;background-image:none!important;overflow:hidden}html.ovpage body::before,html.ovpage body::after{display:none!important}
 body[data-view=stream]>:not(.app){display:none!important}body[data-view=stream] .app{max-width:none!important;margin:0;padding:0!important}
 .ovhint{margin:16vh auto;padding:20px 24px;max-width:560px;border-radius:var(--r);background:#141d1a;text-align:center}
+.ovhint.sm{position:fixed;left:1.2vw;bottom:1.2vw;margin:0;max-width:none;padding:.8vw 1.2vw;font-size:1.1vw}.ovhint a{color:var(--gold-2)}
 .ov{position:fixed;left:1.2vw;right:1.2vw;bottom:1.2vw;display:grid;grid-template-columns:minmax(0,1fr) 13vw minmax(0,1fr);gap:.7vw;align-items:end;font-size:.9vw}.ov[hidden]{display:none}
 .ovt,.ovm{border-radius:1vw;background:linear-gradient(rgba(16,24,21,.93),rgba(10,15,13,.96));box-shadow:inset 0 0 0 .08vw rgba(217,178,106,.35)}
-.ovt{--tc:var(--am);padding:.7vw}.ovt.B{--tc:var(--sa)}.ovt.on{box-shadow:inset 0 0 0 .14vw var(--tc),0 0 1.6vw color-mix(in srgb,var(--tc) 40%,transparent)}
+.ovt{--tc:var(--am);padding:.7vw}.ovt.B{--tc:var(--sa)}.ovt.on{box-shadow:inset 0 0 0 .14vw var(--tc)}
 .ovn{display:flex;align-items:center;justify-content:space-between;gap:1vw;min-height:2.3vw;margin-bottom:.5vw}.ovt.B .ovn{flex-direction:row-reverse}.ovn>b{font:400 1.7vw/1.1 var(--serif);color:var(--tc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ovb{display:flex;gap:.35vw}.ovb>span{width:2.3vw;height:2.3vw;border-radius:.45vw;background:rgba(255,255,255,.06);overflow:hidden;position:relative}.ovb .em{width:100%;height:100%;border-radius:0;filter:grayscale(1) brightness(.7)}.ovb>span:has(.em)::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,transparent 46%,var(--ban) 46% 54%,transparent 54%)}
-.ovr{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:.5vw}
+.ovb{display:flex;gap:.35vw}.ovb>span{width:2.3vw;height:2.3vw;border-radius:.45vw;background:rgba(255,255,255,.06);overflow:hidden;position:relative}.ovb .em{width:100%;height:100%;border-radius:0;filter:grayscale(1) brightness(.7)}.ovb>span.f::after{content:"";position:absolute;inset:0;background:linear-gradient(to top right,transparent 46%,var(--ban) 46% 54%,transparent 54%)}
+.ovr{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,6.6vw);gap:.5vw}.ovt.B .ovr{justify-content:end}
 .ovc{display:grid;gap:.15vw;text-align:center}.ovp{display:grid;place-items:center;aspect-ratio:1/1.1;border-radius:.7vw;overflow:hidden;background:rgba(255,255,255,.05);box-shadow:inset 0 0 0 .08vw rgba(255,255,255,.08)}
 .ovp .em,.ovp .av{width:100%;height:100%;border-radius:0;object-fit:cover}.ovp i{font:400 2.4vw var(--serif);color:var(--tc)}
 .ovc>b{font-weight:600;font-size:.95vw;line-height:1.3;min-height:1.3em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ovc small{font-size:.85vw;color:var(--mu);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nx>.ovp,.ovb .nx{box-shadow:inset 0 0 0 .16vw var(--tc);animation:ovp 1.2s ease-in-out infinite}@keyframes ovp{50%{background:color-mix(in srgb,var(--tc) 26%,transparent)}}
+.nx>.ovp,.ovb .nx{box-shadow:inset 0 0 0 .16vw var(--tc);animation:ovp 1.2s ease-in-out infinite}@keyframes ovp{50%{background:rgba(255,255,255,.2)}}
 .ovm{display:grid;justify-items:center;align-content:center;gap:.2vw;padding:.9vw .6vw;text-align:center;align-self:stretch}.ovl{font:400 1.3vw var(--serif);color:var(--gold-2)}
 .ovm>b{font:600 3.4vw/1 var(--sans);font-variant-numeric:tabular-nums;color:var(--tc)}.ovm>b:empty{display:none}.ovm>b.low{color:var(--ban)}.ovw{font-size:1.05vw;line-height:1.25;color:var(--ink)}.ovw i{font-style:normal;color:var(--tc)}
 @media(max-width:700px){.pmainc>.ptabs{overflow-x:auto;scrollbar-width:none}.pmainc>.ptabs .ptab{flex:1 0 auto;padding:0 12px}.achr{justify-content:flex-start;gap:4px;margin-left:-4px;padding:0 4px}}

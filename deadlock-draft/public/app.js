@@ -309,7 +309,7 @@ function renderHeader() {
   const nv = view === 'stats' || view === 'admin' ? view : 'home';
   const nav = document.querySelector('.nav');
   if (nav && (me.admin || me.mod) && !nav.querySelector('[data-nav="admin"]')) nav.insertAdjacentHTML('beforeend', '<a href="/admin" data-link data-nav="admin">Админ</a>');
-  document.body.dataset.view = view;
+  document.body.dataset.view = view; document.documentElement.classList.toggle('ovpage', view === 'stream');
   document.querySelectorAll('[data-nav]').forEach(a => { const on = a.dataset.nav === nv; a.classList.toggle('on', on); if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   $('hdr').innerHTML = (me.steam
     ? `${me.acc ? `<a class="chipme" href="/p/${Number(me.acc)}" data-link title="Мой профиль">${avatar(me)}${esc(me.nick)}</a>` : `<span class="chipme">${avatar(me)}${esc(me.nick)}</span>`}${rankHTML(me.acc)}<button class="ghost small" data-a="logout">Выйти</button>`
@@ -561,7 +561,10 @@ function paintProfile() {
 let ovCode = '', ovKey = '';
 function streamView() {
   ovCode = ''; ovKey = '';
-  $('app').innerHTML = `<div class="ov" id="ov" hidden></div>${window.obsstudio ? '' : '<p class="ovhint" id="ovhint">Добавьте адрес этой страницы в OBS: «Источник» → «Браузер», 1920 × 1080. Когда начнётся выбор игроков, здесь появятся команды.</p>'}`;
+  const demo = /[?&]demo/.test(location.search), obs = !!window.obsstudio;
+  $('app').innerHTML = `<div class="ov" id="ov" hidden></div>${obs ? '<p class="ovhint sm" id="ovhint">QissMe подключён. Команды появятся, когда начнётся драфт</p>' : '<p class="ovhint" id="ovhint">Адрес для OBS: «Источник» → «Браузер», 1920 × 1080. Здесь появятся команды, когда начнётся драфт. <a href="/stream?demo">Показать пример</a></p>'}`;
+  if (demo) { ovDemo(); return; }
+  if (obs) setTimeout(() => { const n = $('ovhint'); if (n) n.remove(); }, 20e3); // в OBS подсказка только подтверждает связь и сама уходит
   const find = async () => {
     if (view !== 'stream') return;
     const j = await api('/api/stream' + location.search); if (view !== 'stream' || j.error) return;
@@ -572,7 +575,16 @@ function streamView() {
     es.addEventListener('state', e => { try { room = JSON.parse(e.data); } catch (x) { return; } offset = (Number(room.serverNow) || Date.now()) - Date.now(); ovPaint(); });
     es.addEventListener('deleted', () => { room = null; ovPaint(); });
   };
-  find(); listT = setInterval(find, 8000);
+  find(); listT = setInterval(find, 4000);
+}
+// пример для настройки: место и размер источника можно подобрать без живой игры
+function ovDemo() {
+  const P = ['Капитан', 'Игрок 2', 'Игрок 3', 'Игрок 4', 'Игрок 5', 'Игрок 6'], hs = H.slice(0, 11);
+  if (!hs.length) return;
+  const seq = 'bA bB pA pB pB pA pA pB pB pA pA pB pB pA'.split(' '), acts = seq.slice(0, 9).map((x, i) => ({ s: x[0], t: x[1], h: hs[i].id }));
+  const pool = ['A', 'B'].flatMap(t => P.map((nick, i) => ({ uid: t + i, nick })));
+  room = { status: 'draft', seq, acts, timer: 30, turnAt: Date.now(), reserve: 0, names: {}, cap: { A: pool[0], B: pool[6] }, pool, pd: { on: true, size: 6, order: 'alt', picks: pool.filter(p => p.uid[1] !== '0').map(p => ({ t: p.uid[0], uid: p.uid })) }, lobby: { slots: {}, ready: {} } };
+  offset = 0; ovPaint(); listT = setInterval(() => { if (room && view === 'stream') room.turnAt = Date.now(); }, 30e3);
 }
 const ovOn = () => !!room && (['pdraft', 'wait', 'draft'].includes(room.status) || (room.status === 'done' && Date.now() + offset - (Number(room.turnAt) || 0) < 60e3));
 function ovTeam(t) {
@@ -583,7 +595,7 @@ function ovTeam(t) {
     const p = mem[i]; return `<div class="ovc${p ? ' f' : ''}${on && i === mem.length ? ' nx' : ''}"><span class="ovp">${p ? avatar(p, 'l') || `<i>${esc(String(p.nick).slice(0, 1).toUpperCase())}</i>` : ''}</span><b>${p ? esc(p.nick) : ''}</b></div>`;
   };
   const nb = S.filter(x => x === 'b' + t).length;
-  return `<div class="ovt ${t}${on ? ' on' : ''}"><div class="ovn"><b>${esc(tname(t))}</b>${dr && nb ? `<span class="ovb">${Array.from({ length: nb }, (_, i) => `<span class="${on && c && c[0] === 'b' && i === bans.length ? 'nx' : ''}">${bans[i] && bans[i].h ? em(HM[bans[i].h], 'ovx') : ''}</span>`).join('')}</span>` : ''}</div><div class="ovr">${Array.from({ length: n }, (_, i) => cell(i)).join('')}</div></div>`;
+  return `<div class="ovt ${t}${on ? ' on' : ''}"><div class="ovn"><b>${esc(tname(t))}</b>${dr && nb ? `<span class="ovb">${Array.from({ length: nb }, (_, i) => `<span class="${bans[i] && bans[i].h ? 'f' : on && c && c[0] === 'b' && i === bans.length ? 'nx' : ''}">${bans[i] && bans[i].h ? em(HM[bans[i].h], 'ovx') : ''}</span>`).join('')}</span>` : ''}</div><div class="ovr">${Array.from({ length: n }, (_, i) => cell(i)).join('')}</div></div>`;
 }
 function ovPaint() {
   const el = $('ov'); if (!el) return;
@@ -1474,7 +1486,7 @@ function render() {
   if (document.body.dataset.st === 'draft' && room.status === 'done') { window.scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' }); if (document.body.classList.contains('ny')) nyCheer(3500); }
   document.body.dataset.st = room.status;
   if ($('rimm')) $('rimm').hidden = !room.imm;
-  if ($('strmb')) $('strmb').hidden = !room.mainSize || !(isHost() || me.mod || (me.acc && FLAGS.streamers[me.acc]));
+  if ($('strmb')) $('strmb').hidden = !(canHostReg() || (me.acc && FLAGS.streamers[me.acc]));
   turnAlert();
   const vs = Array.isArray(room.viewers) ? room.viewers : [];
   $('viewers').innerHTML = vs.slice(0, 8).map(v => (safeUrl(v.avatar) ? `<img class="av" src="${esc(v.avatar)}" alt="" title="${esc(v.nick)}">` : '')).join('') + `<span class="n">на странице: ${vs.length}</span>`;
