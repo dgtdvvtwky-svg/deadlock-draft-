@@ -50,7 +50,9 @@ function fileOf(f) {
 }
 const FILE_BAD = 'Ссылка на файл должна начинаться с https://';
 // то, что остаётся за игроком, когда он записывается повторно или подтверждает готовность
-const keep = p => ({ ...(p && p.note ? { note: p.note } : {}), ...(p && p.file ? { file: true } : {}) });
+const ROLE_IDS = ['carry', 'sup', 'tank', 'ini'];
+const rolesOf = v => (Array.isArray(v) ? ROLE_IDS.filter(r => v.includes(r)) : []);
+const keep = (p, b) => ({ ...(p && p.roles ? { roles: p.roles } : !p && b && rolesOf(b.roles).length ? { roles: rolesOf(b.roles) } : {}), ...(p && p.note ? { note: p.note } : {}), ...(p && p.file ? { file: true } : {}) });
 const num = v => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const clean = (s, n) => String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, n);
 
@@ -208,6 +210,58 @@ async function immCaptains(R) {
   d.cap.A = { uid: order[0].p.uid, nick: order[0].p.nick, avatar: order[0].p.avatar, acc: order[0].p.acc || null };
   d.cap.B = { uid: order[1].p.uid, nick: order[1].p.nick, avatar: order[1].p.avatar, acc: order[1].p.acc || null };
   d.immAt = Date.now();
+  return null;
+}
+/* Ровные команды: сайт сам делит готовых игроков пополам.
+   Сила игрока — ранг в ступенях (шесть на каждый ранг) и поправка за игры в кастомках: победы и места в тройке лучших.
+   Перебираем все деления, берём самые близкие по силе (и по ролям), среди почти одинаковых выбираем случайно */
+const rankSteps = badge => (badge ? Math.floor(badge / 10) * 6 + badge % 10 : 0);
+function customBonus(x) { return x && x.g >= 3 ? ((x.w + 5) / (x.g + 10) - 0.5) * 24 + ((x.top3 + 3) / (x.g + 10) - 0.3) * 12 : 0; }
+function evenSplit(P, S, fix, prev) {
+  const n = P.length, k = n / 2, tot = S.reduce((a, b) => a + b, 0), out = [];
+  const iA = P.findIndex(p => p.uid === fix.A), iB = P.findIndex(p => p.uid === fix.B);
+  const rc = ROLE_IDS.map(r => P.map(p => ((p.roles || []).includes(r) ? 1 : 0))), rt = rc.map(r => r.reduce((a, b) => a + b, 0));
+  const pk = prev && prev.slice().sort().join();
+  for (let m = 0; m < 1 << n; m++) {
+    let c = 0, a = 0; for (let i = 0; i < n; i++) if (m >> i & 1) { c++; a += S[i]; }
+    if (c !== k || (iA >= 0 && !(m >> iA & 1)) || (iB >= 0 && (m >> iB & 1))) continue;
+    const A = P.filter((_, i) => m >> i & 1).map(p => p.uid), B = P.filter((_, i) => !(m >> i & 1)).map(p => p.uid);
+    if (pk && (A.slice().sort().join() === pk || B.slice().sort().join() === pk)) continue;
+    const roles = rc.reduce((q, r, j) => { let x = 0; for (let i = 0; i < n; i++) if (m >> i & 1) x += r[i]; return q + Math.abs(2 * x - rt[j]); }, 0);
+    out.push({ A, B, a, cost: Math.abs(2 * a - tot) + roles });
+  }
+  if (!out.length) return null;
+  const min = Math.min(...out.map(x => x.cost)), best = out.filter(x => x.cost <= min + 1.5);
+  return best[crypto.randomInt(best.length)];
+}
+async function evenTeams(R) {
+  const d = R.d, again = d.status === 'wait';
+  if (!pdOn(d)) return 'В этой комнате нет выбора игроков';
+  if (d.imm) return 'В Immortal Draft игроков выбирают капитаны';
+  if (d.status === 'reg') return 'Сначала откройте лобби: игроки должны подтвердить готовность';
+  if (d.status !== 'gather' && !(again && d.even)) return 'Команды уже собраны';
+  const rs = reserveSet(d);
+  let P = again ? ['A', 'B'].flatMap(t => teamUids(d, t)).map(x => d.pool[x]).filter(Boolean) : Object.values(d.pool).filter(p => p.ready && !rs.has(p.uid)).sort((a, b) => (a.at || 0) - (b.at || 0));
+  P = P.slice(0, 2 * d.pd.size);
+  if (P.length < 4) return 'Нужно хотя бы 4 готовых игрока';
+  if (P.length % 2) return 'Нужно чётное число готовых игроков, сейчас ' + P.length;
+  const key = P.map(p => p.uid).join(), st0 = d.status;
+  const sc = (await Promise.all(P.map(p => realRankScore(p.acc)))).map(rankSteps), kn = sc.filter(Boolean), avg = kn.length ? kn.reduce((a, b) => a + b, 0) / kn.length : 30;
+  if (d.status !== st0 || P.some(p => !d.pool[p.uid]) || (!again && P.some(p => !p.ready))) return 'Состав изменился, нажмите ещё раз';
+  const agg = playerAgg(ourMatches()), S = P.map((p, i) => Math.max(1, (sc[i] || avg) + customBonus(agg[mainAcc(p.acc)])));
+  const fix = again ? d.even.fix : { A: d.cap.A ? d.cap.A.uid : '', B: d.cap.B ? d.cap.B.uid : '' }, has = id => key.split(',').includes(id);
+  const F = { A: has(fix.A) ? fix.A : '', B: has(fix.B) ? fix.B : '' };
+  const r = evenSplit(P, S, F, again ? teamUids(d, 'A') : null);
+  if (!r) return 'Других вариантов деления нет';
+  const s = id => S[P.findIndex(p => p.uid === id)];
+  d.pd.picks = [];
+  for (const t of ['A', 'B']) {
+    const L = r[t].slice().sort((x, y) => s(y) - s(x)), c = d.pool[F[t] || L.find(x => !x.startsWith('bot:')) || L[0]];
+    d.cap[t] = { uid: c.uid, nick: c.nick, avatar: c.avatar, acc: c.acc || null };
+    for (const x of L) if (x !== c.uid) d.pd.picks.push({ t, uid: x });
+  }
+  const pa = Math.round(r.a / S.reduce((a, b) => a + b, 0) * 1000) / 10;
+  d.even = { fix: F, a: pa }; d.status = 'wait'; d.turnAt = 0; d.paused = null; d.lobby.slots = {}; makePairs(d);
   return null;
 }
 async function playerInfo(acc) {
@@ -653,7 +707,7 @@ function act(R, u, b) {
       if (!ex && Object.keys(d.pool).length >= 40) return 'В лобби уже 40 игроков';
       const nb = !ex && u.acc && !canModerate(u) ? nsBlock(u.acc) : 0;
       if (nb) return 'У вас ' + NS_MAX + ' неявки за месяц, запись откроется ' + new Date(nb).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }) + '. Если это ошибка, напишите админу.';
-      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...keep(ex) };
+      d.pool[u.uid] = { ...card(u), ready: d.status !== 'reg' && (b.ready === true || !!(ex && ex.ready)), at: (ex && ex.at) || Date.now(), ...keep(ex, b) };
       return null;
     }
     case 'adjoin': {
@@ -693,6 +747,13 @@ function act(R, u, b) {
       if (t2) p.note = t2; else delete p.note;
       return null;
     }
+    case 'proles': {
+      const p = d.pool[u.uid];
+      if (!p) return 'Сначала запишитесь на игру';
+      const r = rolesOf(b.roles);
+      if (r.length) p.roles = r; else delete p.roles;
+      return null;
+    }
     case 'file': {
       // Файл для игры прикладывает только тот, кому можно открывать запись: ссылку увидят все игроки
       if (!canHostReg(u) || !(isHost || canModerate(u))) return 'Файл прикладывает хост записи или админ';
@@ -727,7 +788,7 @@ function act(R, u, b) {
       const isC = ['A', 'B'].some(x => d.cap[x] && d.cap[x].uid === u.uid);
       // Во время записи готовность не отмечается: она подтверждается, когда хост откроет лобби
       const rdy = d.status === 'reg' ? isC : typeof b.ready === 'boolean' ? b.ready : !(ex && ex.ready);
-      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now(), ...keep(ex) };
+      d.pool[u.uid] = { ...card(u), ready: rdy, at: (ex && ex.at) || Date.now(), ...keep(ex, b) };
       if (d.status === 'pdraft' && !d.pool[u.uid].ready) pdMaybeEnd(d);
       return null;
     }
@@ -1011,6 +1072,7 @@ function subPlayer(d, uid) {
   for (const [k, x] of Object.entries(d.lobby.slots || {})) if (x && x.uid === uid) d.lobby.slots[k] = c;
   if (d.pairs) d.pairs = JSON.parse(JSON.stringify(d.pairs).split(JSON.stringify(uid)).join(JSON.stringify(w.uid)));
   if (old) swapIn(d, old, w);
+  if (d.even) d.even.a = 0; // после замены прежняя оценка силы уже неверна
   return null;
 }
 // Запись → лобби: после открытия у всех записавшихся есть RC_MS, чтобы подтвердить готовность
@@ -1160,7 +1222,7 @@ function limited(key, ms) {
 let ICONS = {}; try { ICONS = require('./icons.js'); } catch (e) { /* нет значков */ }
 function serveStatic(req, res, p) {
   if (ICONS[p]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS }); res.end(Buffer.from(ICONS[p], 'base64')); return; }
-  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
+  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|stream|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
   if (f.startsWith('/files/')) { try { f = decodeURIComponent(f); } catch (e) { f = '/нет'; } if (f.includes('\0')) f = '/нет'; } // у файлов для скачивания бывают пробелы и кириллица в имени
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
@@ -1210,6 +1272,7 @@ const SEED_ACCS = [1353763054, 101236355, 760465647, 1793670006, 480939766, 3506
 const MERGE = { 1793670006: 350674800, 1020635607: 350674800 }; // всё — «теневой)))»
 const mainAcc = a => MERGE[Number(a)] || Number(a) || 0;
 const STATS_MIN_KNOWN = 4;
+const HIST_FROM = Number(process.env.HIST_FROM) || Date.UTC(2026, 9, 1) / 1000; // общие кастомки начались в октябре 2026: история хранится с этого дня и не устаревает
 const known = new Set(SEED_ACCS);
 const metaSum = new Map();   // match_id -> сводка (наша или нет)
 const metaFail = new Map();  // match_id -> { n, next }
@@ -1270,11 +1333,10 @@ async function scanStats(force) {
   try {
     for (const R of rooms.values()) { for (const p of Object.values(R.d.pool || {})) noteAcc(p.acc); for (const t of ['A', 'B']) if (R.d.cap[t]) noteAcc(R.d.cap[t].acc); }
     const cand = new Set();
-    const since = Date.now() / 1000 - 90 * 86400;
     for (const acc of [...known].slice(0, 150)) {
       try {
         const h = await dapi('/v1/players/' + acc + '/match-history', 8 * 60e3);
-        for (const m of (Array.isArray(h) ? h : (h.matches || []))) if (m.match_mode === 2 && m.start_time > since) cand.add(Number(m.match_id));
+        for (const m of (Array.isArray(h) ? h : (h.matches || []))) if (m.match_mode === 2 && m.start_time > HIST_FROM) cand.add(Number(m.match_id));
       } catch (e) { /* пропуск */ }
     }
     for (const id of cand) await loadMatch(id, false);
@@ -1356,7 +1418,19 @@ function recordsOf(list, acc) {
   if (acc) best.now = cur[acc] || 0;
   return best;
 }
-const ladder = list => Object.values(playerAgg(list)).sort((a, b) => b.w - a.w || b.mvp - a.mvp || b.g - a.g);
+// Рейтинг: процент побед, но чем меньше игр, тем ближе он к 50% (как будто сыграно ещё 20 игр с половиной побед).
+// Меньше LAD_MIN игр — место ниже всех, у кого игр хватает
+const LAD_MIN = 5;
+const ladScore = x => (x.w + 10) / (x.g + 20);
+const ladder = list => Object.values(playerAgg(list)).sort((a, b) => (b.g >= LAD_MIN) - (a.g >= LAD_MIN) || ladScore(b) - ladScore(a) || b.g - a.g || b.mvp - a.mvp);
+
+/* Достижения: три ступени, всё считается по матчам кастомок. v — сколько есть, s — пороги */
+const ACH = [['games', [10, 25, 50]], ['wins', [5, 15, 30]], ['mvp', [1, 5, 10]], ['streak', [3, 5, 10]], ['heroes', [5, 10, 20]], ['main', [5, 10, 20]], ['kills', [15, 20, 30]], ['help', [20, 30, 40]], ['dmg', [50000, 100000, 200000]], ['clean', [1, 2, 3]], ['long', [2700, 3600, 4800]], ['mate', [5, 10, 15]]];
+function achOf(list, acc, tot, heroes, mates, recs) {
+  const v = { games: tot.g, wins: tot.w, mvp: tot.mvp, streak: recs.streak ? recs.streak.v : 0, heroes: heroes.length, main: Math.max(0, ...heroes.map(h => h.g)), kills: recs.k ? recs.k.v : 0, help: recs.a ? recs.a.v : 0, dmg: recs.dmg ? recs.dmg.v : 0, clean: 0, long: 0, mate: Math.max(0, ...Object.values(mates).map(m => m.g)) };
+  for (const s of list) { const x = s.players.find(y => y.acc === acc); if (x && x.team === s.win) { if (!x.d && s.dur > 600) v.clean++; v.long = Math.max(v.long, s.dur); } }
+  return ACH.map(([id, s]) => ({ id, v: v[id], s, l: s.filter(n => v[id] >= n).length }));
+}
 
 /* ---------- Лобби через бота Deadlock API ---------- */
 const BOT_REG = { eu: 'europe', ru: 'eu_east', na: 'us_east', sa: 'south_america', as: 'singapore', oc: 'australia' };
@@ -1585,7 +1659,7 @@ async function handle(req, res) {
     const agg = ladder(list);
     const rec = recordsOf(list, 0);
     const nm = await namesFor([...agg.map(x => x.acc), ...Object.values(rec).map(r => r.acc).filter(Boolean)]);
-    return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 200).map(slim), players: agg, heroes: heroAgg(list), records: rec, names: nm });
+    return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 600).map(slim), players: agg, heroes: heroAgg(list), records: rec, names: nm });
   }
   let hm = /^\/api\/stats\/hero\/(\d{1,4})$/.exec(p);
   if (hm && M === 'GET') {
@@ -1663,19 +1737,19 @@ async function handle(req, res) {
     const favSet = ((admin.fav && admin.fav[acc]) || []).filter(Boolean);
     const fav = favSet.length ? favSet : heroes.slice(0, 3).map(h => h.id);
     const recs = recordsOf(list, acc);
-    return send(res, 200, { acc, isMe: !!u.acc && mainAcc(u.acc) === acc, fav, favAuto: !favSet.length, place: lplace, ladderN: lad.length, records: recs, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
+    return send(res, 200, { acc, isMe: !!u.acc && mainAcc(u.acc) === acc, fav, favAuto: !favSet.length, ach: achOf(list, acc, me, heroes, mates, recs), place: lplace, ladderN: lad.length, records: recs, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
   }
   if (p === '/api/stats/vs' && M === 'GET') {
     // «Сравнить со мной»: сколько вместе в одной команде и друг против друга
-    const a = Number(url.searchParams.get('a')) || 0, b = Number(url.searchParams.get('b')) || 0;
+    const a = mainAcc(url.searchParams.get('a')), b = mainAcc(url.searchParams.get('b'));
     if (!a || !b || a === b) return send(res, 400, { error: 'Нужны два разных игрока' });
     const list = ourMatches(), tog = { g: 0, w: 0, last: null };
     for (const s of list) { const ta = teamOfAcc(s, a), tb = teamOfAcc(s, b); if (ta === null || ta !== tb) continue; tog.g++; if (s.win === ta) tog.w++; if (!tog.last) tog.last = { id: s.id, start: s.start, w: s.win === ta }; }
     return send(res, 200, { tog, vs: h2h(list, a, b) });
   }
   if (p === '/api/stats/h2h' && M === 'GET') {
-    const A = String(url.searchParams.get('a') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
-    const B = String(url.searchParams.get('b') || '').split(',').map(Number).filter(Boolean).slice(0, 6);
+    const A = String(url.searchParams.get('a') || '').split(',').map(mainAcc).filter(Boolean).slice(0, 6);
+    const B = String(url.searchParams.get('b') || '').split(',').map(mainAcc).filter(Boolean).slice(0, 6);
     const list = ourMatches();
     const pairs = [];
     for (const a of A) for (const b of B) { const r = h2h(list, a, b); if (r.g) pairs.push(r); }
@@ -1693,6 +1767,11 @@ async function handle(req, res) {
     return send(res, 200, pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi);
   }
 
+  if (p === '/api/stream' && M === 'GET') {
+    // Экран для стрима всегда показывает самую новую кастомку, у которой уже открыто лобби
+    const q = clean(url.searchParams.get('room'), 6).toUpperCase(), R = q ? rooms.get(q) : [...rooms.values()].filter(x => x.d.mainSize && x.d.status !== 'reg' && Date.now() - x.d.updatedAt < 6 * 3600e3).sort((a, b) => b.d.createdAt - a.d.createdAt)[0];
+    return send(res, 200, { code: R ? R.d.code : '' });
+  }
   if (p === '/api/rooms' && M === 'GET') {
     const list = [...rooms.values()].sort((a, b) => b.d.createdAt - a.d.createdAt).slice(0, 20)
       .map(R => ({ code: R.d.code, names: R.d.names, status: R.d.status, createdAt: R.d.createdAt, startAt: R.d.startAt || 0, hostNick: nickOf(accOfUid(R.d.host)) || R.d.hostNick, viewers: viewers(R).length, imm: !!R.d.imm, n: Object.keys(R.d.pool || {}).length, size: R.d.mainSize || 12, parent: R.d.parent || '' }));
@@ -1798,6 +1877,16 @@ async function handle(req, res) {
         let e1;
         try { e1 = await immCaptains(R); } finally { R.immBusy = false; }
         if (e1) return send(res, 400, { error: e1 });
+      }
+      if (b.type === 'even') {
+        if (R.d.host !== u.uid && !isAdmin(u)) return send(res, 400, { error: 'Команды делит хост' });
+        if (R.immBusy) return send(res, 429, { error: 'Уже делим игроков' });
+        R.immBusy = true;
+        let e2;
+        try { e2 = await evenTeams(R); } finally { R.immBusy = false; }
+        if (e2) return send(res, 400, { error: e2 });
+        broadcast(R);
+        return send(res, 200, { ok: true });
       }
       if (b.type === 'pstart' && R.d.imm && R.d.status === 'gather') {
         if ((R.d.host !== u.uid && !isAdmin(u))) return send(res, 400, { error: 'Выбор игроков запускает хост' });
