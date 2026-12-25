@@ -791,6 +791,11 @@ async function createRoom(b, o) {
   if (j.error) { say(j.error); return; }
   regClose(); go('/r/' + j.code); if (o.reg) { loadFlags(); toast(!j.tg ? 'Запись открыта. Скопируйте приглашение и отправьте его в Telegram' : j.tg === 'ok' ? 'Запись открыта, карточка отправлена в Telegram' : 'Запись открыта, но карточка в Telegram не ушла: ' + j.tg); }
 }
+/* плашка Ultra Ability на главной. Файл кладём в public/files/ и пишем сюда его имя, до этого вместо кнопки «Скоро» */
+const ULTRA = { file: '', how: '' };
+const ultraHTML = () => `<section class="panel ultra" aria-labelledby="ultrat"><svg viewBox="0 0 48 48" aria-hidden="true"><path class="r" d="M24 2.5 45.5 24 24 45.5 2.5 24z"/><path class="r2" d="M24 8 40 24 24 40 8 24z"/><path class="b" d="M26.5 11.5 15.5 26h7l-1.5 10.5L32.5 22h-7z"/></svg>
+    <div class="ut"><h2 id="ultrat">Ultra Ability</h2>${ULTRA.how ? `<p>${esc(ULTRA.how)}</p>` : ''}</div>
+    ${ULTRA.file ? `<a class="btn pri" href="/files/${encodeURIComponent(ULTRA.file)}" download>Скачать файл</a>` : '<span class="pill">Скоро</span>'}</section>`;
 function homeView() {
   $('app').innerHTML = `<section class="nhero">
    <img class="pocket" src="/art/pocket-960.webp" width="960" height="1200" alt="Pocket в клубе на перекрёстках Нью-Йорка" fetchpriority="high" decoding="async">
@@ -803,6 +808,7 @@ function homeView() {
    </div>
    <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
   </section>
+  ${ultraHTML()}
   <section class="panel setpanel">
     <details class="setts"><summary>Настройки драфта</summary>
     <div class="tplrow"><select id="tpl" aria-label="Шаблоны настроек">${tplOpts()}</select><input id="tpln" maxlength="30" placeholder="Название шаблона"><button class="small" data-a="tplsave">Сохранить шаблон</button><button class="small ghost" data-a="tpldel">Удалить</button></div>
