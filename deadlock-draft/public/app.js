@@ -306,7 +306,7 @@ function heroStat(acc, h) { const d = sd(acc); if (!d || !h || !h.heroId) return
 /* ---------- шапка ---------- */
 function renderHeader() {
   const back = view === 'room' && code ? '?back=' + encodeURIComponent('/r/' + code) : '';
-  const nv = view === 'stats' || view === 'admin' ? view : 'home';
+  const nv = view === 'year' ? 'stats' : view === 'stats' || view === 'admin' ? view : 'home';
   const nav = document.querySelector('.nav');
   if (nav && (me.admin || me.mod) && !nav.querySelector('[data-nav="admin"]')) nav.insertAdjacentHTML('beforeend', '<a href="/admin" data-link data-nav="admin">Админ</a>');
   document.body.dataset.view = view; document.documentElement.classList.toggle('ovpage', view === 'stream');
@@ -536,8 +536,9 @@ function paintProfile() {
       <span class="gp">${placeB(m.mvp)}</span><span class="gt"><span>${mins(x.dur)}</span><span class="mu sm">${esc(agoS(x.start))}</span></span></a>`; }).join('');
   const rv = (j.rivals || []).map(r => `<div class="rvrow">${plink(N, r.b)}<span>${r.g} игр</span><span>победы ${r.aw}:${r.bw}</span><span>убийства ${r.ak}:${r.bk}</span></div>`).join('');
   const mt = (j.mates || []).map(m => `<div class="rvrow">${plink(N, m.acc)}<span>${m.g} игр вместе</span><span>${pct(m.w, m.g)}% побед</span></div>`).join('');
-  const tabs = [['m', 'Матчи'], ['a', 'Достижения'], ['h', 'Герои'], ['p', 'Игроки'], ['r', 'Рекорды']].map(([k, l]) => `<button class="ptab${pvTab === k ? ' on' : ''}" data-a="ptab" data-t="${k}">${l}</button>`).join('');
-  const body = pvTab === 'a' ? `<div class="card"><h2>Достижения</h2>${achHTML(j.ach || [])}</div>`
+  const tabs = [['m', 'Матчи'], ['y', 'Итоги 2026'], ['a', 'Достижения'], ['h', 'Герои'], ['p', 'Игроки'], ['r', 'Рекорды']].map(([k, l]) => `<button class="ptab${pvTab === k ? ' on' : ''}" data-a="ptab" data-t="${k}">${l}</button>`).join('');
+  const body = pvTab === 'y' ? '<div id="pyear"><div class="card"><p class="mu">Считаем итоги…</p></div></div>'
+    : pvTab === 'a' ? `<div class="card"><h2>Достижения</h2>${achHTML(j.ach || [])}</div>`
     : pvTab === 'r' ? `<div class="card"><h2>Личные рекорды</h2>${recCards(j.records || {}, N, true)}</div>`
     : pvTab === 'h' ? `<div class="card"><h2>Пул героев в кастомках</h2>${heroes}</div>`
     : pvTab === 'p' ? `<div class="stgrid"><div class="card"><h2>Противостояния</h2>${rv || '<p class="mu">Пока нет.</p>'}</div><div class="card"><h2>Чаще всего в команде с</h2>${mt || '<p class="mu">Пока нет.</p>'}</div></div>`
@@ -554,6 +555,7 @@ function paintProfile() {
   const cmpC = me.acc && !j.isMe && j.acc !== me.acc ? '<section class="card cmp" id="cmpC"><p class="mu sm">Сравниваем с вами…</p></section>' : '';
   $('sv').innerHTML = `${head}${fav}${cmpC}<div class="pgrid"><div class="pmainc"><div class="ptabs">${tabs}</div>${body}</div><aside>${over}</aside></div>`;
   if (cmpC) cmpLoad(j.acc);
+  if (pvTab === 'y') yearLoad(j.acc, $('pyear'));
 }
 
 /* ---------- экран для стрима: прозрачная страница для OBS. Сама находит текущую кастомку,
@@ -614,6 +616,157 @@ function ovTick() {
   s.textContent = left > 0 || !bl ? Math.ceil(left / 1000) : mmss(bl); s.classList.toggle('low', left < 6e3);
 }
 setInterval(() => { if (view === 'stream') ovTick(); }, 250);
+
+/* ---------- итоги года ---------- */
+const YR = 2026;
+const num1 = v => String(v).replace('.', ',');
+const YIC = { // значки номинаций
+  wr: '<path d="M4 8l4 4 4-7 4 7 4-4-2 10H6z"/>', kda: '<path d="M5 4l11 11M19 4L8 15M4 16l4 4M20 16l-4 4"/>', streak: '<path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z"/>', games: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>',
+  heroes: '<circle cx="8" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><circle cx="12" cy="15.5" r="3"/>', help: '<path d="M12 20S4 15 4 9.5A4 4 0 0 1 12 8a4 4 0 0 1 8 1.5C20 15 12 20 12 20z"/>', alive: '<path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z"/>', dmg: '<path d="M13 3L5 14h6l-1 7 9-12h-6z"/>',
+  second: '<path d="M12 3l2.7 5.8 6.3.7-4.7 4.3 1.3 6.2-5.6-3.1L6.4 20l1.3-6.2L3 9.5l6.3-.7z"/>', duo: '<circle cx="8.5" cy="8" r="3"/><circle cx="16" cy="8" r="3"/><path d="M3 19c0-4 2.5-6 5.5-6 1.5 0 2.8.5 3.7 1.4C13.2 13.5 14.5 13 16 13c3 0 5 2 5 6"/>',
+  deaths: '<path d="M6 20V11a6 6 0 0 1 12 0v9M4 20h16M12 9v6M9.5 11.5h5"/>', peace: '<path d="M12 21V9M12 13c-4 0-6-2-6-6 4 0 6 2 6 6zM12 11c0-4 2-6 6-6 0 4-2 6-6 6z"/>', one: '<path d="M7 11V8a5 5 0 0 1 10 0v3M5 11h14v9H5z"/>', hold: '<path d="M4 9h3v6H4zM17 9h3v6h-3zM7 12h10"/>',
+  hunt: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>', near: '<path d="M9 15l6-6M8 11l-2 2a3.5 3.5 0 0 0 5 5l2-2M16 13l2-2a3.5 3.5 0 0 0-5-5l-2 2"/>', mvp: '<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4M17 6h3a3 3 0 0 1-3 4M12 14v4M8 20h8"/>' };
+const yic = id => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${YIC[id] || YIC.mvp}</svg>`;
+const games = n => `${n} ${plural(n, 'игра', 'игры', 'игр')}`;
+const YAW = { // номинация: название и подпись под именем
+  wr: ['Лучший процент побед', x => `${x.v}: ${x.sub[0]} из ${x.sub[1]}`], kda: ['Лучший KDA', x => num1(x.v)], streak: ['Серия года', x => `${x.v} ${plural(x.v, 'победа', 'победы', 'побед')} подряд`], games: ['Завсегдатай клуба', x => games(x.v)],
+  heroes: ['Мастер на все руки', x => `${x.v} ${plural(x.v, 'разный герой', 'разных героя', 'разных героев')}`], help: ['Душа команды', x => `${num1(x.v)} помощи за игру`], alive: ['Неуловимый', x => `${num1(x.v)} смерти за игру`], dmg: ['Тяжёлая рука', x => `${fmtK(x.v)} урона за игру`],
+  second: ['Всегда рядом с MVP', x => `${x.v} ${plural(x.v, 'раз', 'раза', 'раз')} второй или третий`], duo: ['Дуэт года', x => `${x.sub[0]} побед из ${x.sub[1]} вместе`],
+  deaths: ['Первый на респавне', x => `${num1(x.v)} смерти за игру`], peace: ['Пацифист года', x => `${num1(x.v)} убийства за игру`], one: ['Верность герою', x => `${x.v} игр на ${heroName(x.hero)}`], hold: ['Тащил, но не вывез', x => `${x.v} ${plural(x.v, 'раз', 'раза', 'раз')} в тройке лучших при поражении`],
+  hunt: ['Охота года', x => `${x.v} ${plural(x.v, 'убийство', 'убийства', 'убийств')}`], near: ['Не разлей вода', x => `${x.v} ${plural(x.v, 'матч', 'матча', 'матчей')} в одной игре`],
+};
+const YFUN = ['deaths', 'peace', 'one', 'hold', 'hunt', 'near'];
+const yAv = (N, a, cls = '') => (N[a] && safeUrl(N[a].av) ? `<img class="yav ${cls}" src="${esc(N[a].av.replace('_medium.', '_full.'))}" alt="">` : `<span class="yav ${cls}">${esc(nmOf(N, a).slice(0, 1).toUpperCase())}</span>`);
+function yCard(x, N) {
+  const T = YAW[x.id]; if (!T) return '';
+  const who = x.acc2 ? `${esc(nmOf(N, x.acc))} <i>${x.id === 'hunt' ? '→' : 'и'}</i> ${esc(nmOf(N, x.acc2))}` : esc(nmOf(N, x.acc));
+  return `<button class="yaw" data-a="yflip" data-acc="${x.acc}" aria-label="${esc(T[0])}: открыть"><span class="yin"><span class="yf"><span class="ymed">${yic(x.id)}</span><b>${esc(T[0])}</b></span>
+    <span class="yb"><span class="yavs">${yAv(N, x.acc)}${x.acc2 ? yAv(N, x.acc2) : ''}</span><span class="lbl">${esc(T[0])}</span><b>${who}</b><span class="ysub">${esc(T[1](x))}</span></span></span></button>`;
+}
+function yFlip(b) {
+  if (b.classList.contains('on')) { go('/year/' + Number(b.dataset.acc)); return; }
+  b.classList.add('on'); b.setAttribute('aria-label', b.querySelector('.yb').innerText.replace(/\n/g, ' ') + '. Открыть итоги игрока');
+  if (!document.querySelector('.yaw:not(.on)')) { const all = document.querySelector('[data-a=yall]'); if (all) all.hidden = true; }
+}
+const yStat = (v, l) => `<div class="yst"><b>${v}</b><span>${l}</span></div>`;
+const yDay = d => new Date(d + 'T12:00:00Z').toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+const yLeg = h => { const x = HID[h.id]; return `<a class="yhr" href="/h/${h.id}" data-link>${x ? em(x, 'yhi') : ''}<b>${esc(heroName(h.id))}</b><span>${games(h.g)}</span><span class="${pct(h.w, h.g) >= 50 ? 'okc' : 'bad'}">${pct(h.w, h.g)}%</span></a>`; };
+async function yearView(acc) {
+  $('app').innerHTML = '<div id="yv"><p class="mu yload">Считаем итоги…</p></div>';
+  if (acc) { yearLoad(Number(acc), $('yv'), true); return; }
+  const j = await api('/api/year'), el = $('yv'); if (!el || view !== 'year') return;
+  if (j.error || !j.games) { el.innerHTML = `<div class="card"><p class="mu">${esc(j.error || 'Итоги ещё собираются, обновите страницу через минуту.')}</p></div>`; return; }
+  const N = j.names || {}, M = j.moments || {}, mx = Math.max(...j.evenings.map(e => e[1])), hot = j.evenings.reduce((a, e) => (e[1] > a[1] ? e : a));
+  const aw = L => j.awards.filter(x => YFUN.includes(x.id) === L).map(x => yCard(x, N)).join('');
+  const mom = (x, l, v, who) => (x ? `<a class="ymo" href="/m/${x.id}" data-link><span class="lbl">${l}</span><b>${v}</b><span class="mu">${who ? esc(nmOf(N, x.acc)) + ', ' + esc(heroName(x.hero)) : dtx(x.start).split(',')[0]}</span></a>` : '');
+  const [m1, m2, m3] = j.mvp, pod = (x, n) => (x ? `<a class="ypd p${n}" href="/year/${x.acc}" data-link>${yAv(N, x.acc)}<b>${esc(nmOf(N, x.acc))}</b><span>${x.mvp} ${plural(x.mvp, 'раз', 'раза', 'раз')} MVP</span><i>${n}</i></a>` : '');
+  el.innerHTML = `<header class="yhero"><span class="lbl">QissMe Customs</span><h1>Итоги <b>${YR}</b></h1>
+      <div class="ysts">${yStat(j.games, plural(j.games, 'матч', 'матча', 'матчей'))}${yStat(j.players, plural(j.players, 'игрок', 'игрока', 'игроков'))}${yStat(j.evenings.length, plural(j.evenings.length, 'вечер', 'вечера', 'вечеров'))}${yStat(Math.round(j.dur / 3600), plural(Math.round(j.dur / 3600), 'час в игре', 'часа в игре', 'часов в игре'))}${yStat(j.kills.toLocaleString('ru-RU'), plural(j.kills, 'убийство', 'убийства', 'убийств'))}</div>
+      ${me.acc ? `<a class="btn pri big" href="/year/${Number(me.acc)}" data-link>Мои итоги</a>` : ''}</header>
+    <section class="ysec"><h2>MVP года</h2><div class="ypod">${pod(m2, 2)}${pod(m1, 1)}${pod(m3, 3)}</div></section>
+    <section class="ysec"><div class="ysh"><h2>Номинации</h2><button class="small" data-a="yall">Открыть все</button></div><p class="yhint">Угадайте, кто это, и нажмите на карточку.</p><div class="yaws">${aw(false)}</div></section>
+    <section class="ysec"><h2>Шуточные номинации</h2><div class="yaws fun">${aw(true)}</div></section>
+    <section class="ysec ytwo"><div class="card"><h2>Герои года</h2><div class="yhl">${j.heroes.map(yLeg).join('')}</div>${j.lucky ? `<p class="yluck">Самый счастливый герой: <a href="/h/${j.lucky.id}" data-link>${esc(heroName(j.lucky.id))}</a>, ${pct(j.lucky.w, j.lucky.g)}% побед</p>` : ''}</div>
+      <div class="card"><h2>Моменты</h2><div class="ymos">${mom(M.long, 'Самый долгий матч', mins(M.long.dur || M.long.v))}${mom(M.short, 'Самый быстрый', mins(M.short.v))}${mom(M.kills, 'Убийств за игру', M.kills.v, true)}${mom(M.dmg, 'Урона за игру', fmtK(M.dmg.v), true)}${mom(M.help, 'Помощи за игру', M.help.v, true)}</div></div></section>
+    <section class="ysec"><div class="card"><h2>Наши вечера</h2><p class="yhint">Самый жаркий: ${yDay(hot[0])}, ${games(hot[1])} за вечер.</p><div class="yev">${j.evenings.map(e => `<div class="${e === hot ? 'hot' : ''}" title="${yDay(e[0])}: ${games(e[1])}"><i style="height:${Math.round(e[1] / mx * 100)}%"><b>${e[1]}</b></i><span>${e[0].slice(8)}.${e[0].slice(5, 7)}</span></div>`).join('')}</div></div></section>
+    <section class="ysec yend">${giftSVG()}<h2>${nyHello()}</h2><p>Спасибо, что играли с нами в этом году.</p><button class="pri big" data-a="gift">Открыть подарок</button></section>`;
+}
+/* звание — то, в чём игрок сильнее остальных */
+const YSK = { kills: ['Гроза улиц', 'Убийства'], help: ['Душа команды', 'Помощь'], dmg: ['Тяжёлая рука', 'Урон'], alive: ['Неуловимый', 'Выживание'], heal: ['Ангел-хранитель', 'Лечение'], wins: ['Победитель', 'Победы'], mvp: ['Звезда вечера', 'MVP'], games: ['Завсегдатай клуба', 'Сыграно игр'], heroes: ['Мастер на все руки', 'Разные герои'], main: ['Верный герою', 'Верность герою'] };
+const yTitle = j => (j.g < 5 ? 'Гость клуба' : j.skills[0] && j.skills[0].p >= 60 ? YSK[j.skills[0].id][0] : 'Свой человек');
+let YJ = null;
+async function yearLoad(acc, box, page) {
+  const j = await api('/api/year/' + Number(acc)); if (!box || !box.isConnected) return;
+  if (j.error || !j.g) { box.innerHTML = `<div class="card"><p class="mu">${esc(j.error || 'В ' + YR + ' году этот игрок не играл в кастомках.')}</p>${page ? '<div class="btns"><a class="btn" href="/year" data-link>Общие итоги</a></div>' : ''}</div>`; return; }
+  YJ = j; const N = j.names || {}, B = j.best, hh = HID[j.hero.id], bh = HID[B.hero], nm = nmOf(N, acc);
+  const man = (x, l, t) => (x ? `<a class="yman" href="/year/${x.acc}" data-link>${yAv(N, x.acc, 's')}<span><span class="lbl">${l}</span><b>${esc(nmOf(N, x.acc))}</b><span class="mu">${t(x)}</span></span></a>` : '');
+  const ppl = man(j.mate, 'Напарник года', x => `${games(x.tg)} вместе`) + man(j.luck, 'Счастливый напарник', x => `${x.tw} ${plural(x.tw, 'победа', 'победы', 'побед')} из ${x.tg}`) + man(j.rival, 'Главный соперник', x => `${x.w} : ${x.vs - x.w} по победам`) + man(j.vic, 'Любимая цель', x => `${x.v} ${plural(x.v, 'убийство', 'убийства', 'убийств')}`) + man(j.nem, 'Гроза года', x => `${x.v} ${plural(x.v, 'убийство', 'убийства', 'убийств')} против ${j.isMe ? 'вас' : esc(nm)}`);
+  const sk = j.skills.filter(x => x.p >= 50), aw = j.awards.filter(x => YAW[x.id] || x.id === 'mvp'), awN = x => (x.id === 'mvp' ? (x.v === 1 ? 'MVP года' : `${x.v}-е место среди MVP года`) : YAW[x.id][0]);
+  box.innerHTML = `<div class="yme"><header class="ymh">${yAv(N, acc, 'l')}<div><span class="lbl">Итоги ${YR}</span><${page ? 'h1' : 'h2'} class="ynm">${esc(nm)}</${page ? 'h1' : 'h2'}><b class="yttl">${yTitle(j)}</b></div>
+      <div class="btns"><button class="pri" data-a="ypic">Скачать картинку</button><button class="ghost" data-a="ylink" data-acc="${Number(acc)}">Скопировать ссылку</button></div></header>
+    <div class="ysts">${yStat(j.g, plural(j.g, 'игра', 'игры', 'игр'))}${yStat(pct(j.w, j.g) + '%', 'побед')}${yStat(j.mvp, plural(j.mvp, 'раз MVP', 'раза MVP', 'раз MVP'))}${yStat(Math.max(1, Math.round(j.dur / 3600)), plural(Math.max(1, Math.round(j.dur / 3600)), 'час в игре', 'часа в игре', 'часов в игре'))}${j.place ? yStat(j.place, `место из ${j.of}`) : yStat(j.k, plural(j.k, 'убийство', 'убийства', 'убийств'))}</div>
+    <div class="ygr"><a class="ybig" href="/h/${j.hero.id}" data-link>${hh ? em(hh, 'ybh') : ''}<span><span class="lbl">Герой года</span><b>${esc(heroName(j.hero.id))}</b><span>${games(j.hero.g)}, ${pct(j.hero.w, j.hero.g)}% побед</span></span></a>
+      <a class="ybig" href="/m/${B.id}" data-link>${bh ? em(bh, 'ybh') : ''}<span><span class="lbl">Лучший матч</span><b>${B.k} / ${B.d} / ${B.a}</b><span>${B.mvp === 1 ? 'MVP, ' : ''}${B.won ? 'победа' : 'поражение'} на ${esc(heroName(B.hero))}</span></span></a></div>
+    ${sk.length ? `<div class="card"><h2>Сильные стороны</h2><div class="ysk">${sk.map(x => `<div><b>${YSK[x.id][1]}</b><i style="--w:${x.p}%"></i><span>выше, чем у ${x.p}% игроков</span></div>`).join('')}</div></div>` : ''}
+    ${ppl ? `<div class="card"><h2>Люди года</h2><div class="ymen">${ppl}</div></div>` : ''}
+    ${aw.length ? `<div class="card"><h2>${plural(aw.length, 'Номинация', 'Номинации', 'Номинации')}</h2><div class="yml">${aw.map(x => `<span class="ymt"><span class="ymed s">${yic(x.id)}</span><b>${esc(awN(x))}</b></span>`).join('')}</div></div>` : ''}
+    <div class="btns ybk">${page ? `<a class="btn" href="/p/${Number(acc)}" data-link>Профиль</a>` : ''}<a class="btn" href="/year" data-link>Общие итоги года</a></div></div>`;
+}
+/* картинка с личными итогами: рисуется в браузере, 1080 × 1350, удобно для Telegram */
+const yImg = u => new Promise(ok => { if (!safeUrl(u)) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = u.startsWith('/') ? u : '/api/img?u=' + encodeURIComponent(u); setTimeout(() => ok(null), 7000); });
+async function yearPic(b) {
+  const j = YJ; if (!j) return; b.disabled = true;
+  try {
+    const N = j.names || {}, nm = nmOf(N, j.acc), hh = HID[j.hero.id];
+    const [bg, av, hr] = await Promise.all([new Promise(ok => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = '/art/city-1920.webp'; }), yImg(N[j.acc] ? N[j.acc].av.replace('_medium.', '_full.') : ''), yImg(hh ? hh.img : ''), document.fonts.load('80px Forum', 'Итоги'), document.fonts.load('500 30px Jost', 'Итоги')]);
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1350; const x = c.getContext('2d'), G = '#F1DDB0', MU = '#B4BCB2';
+    const cover = (i, X, Y, W, H, r, fy = .5) => { x.save(); x.beginPath(); x.roundRect(X, Y, W, H, r); x.clip(); const k = Math.max(W / i.width, H / i.height), w = i.width * k, h = i.height * k; x.drawImage(i, X + (W - w) / 2, Y + (H - h) * fy, w, h); x.restore(); };
+    const T = (t, X, Y, f, col, al = 'left', mw) => { x.font = f; x.fillStyle = col; x.textAlign = al; if (mw) { let z = parseFloat(/(\d+)px/.exec(f)[1]); while (x.measureText(t).width > mw && z > 18) { z -= 2; x.font = f.replace(/\d+px/, z + 'px'); } } x.fillText(t, X, Y); };
+    x.fillStyle = '#0E1513'; x.fillRect(0, 0, 1080, 1350);
+    if (bg) { x.globalAlpha = .55; cover(bg, 0, 0, 1080, 760, 0, .4); x.globalAlpha = 1; }
+    let g = x.createLinearGradient(0, 0, 0, 780); g.addColorStop(0, 'rgba(14,21,19,.35)'); g.addColorStop(1, '#0E1513'); x.fillStyle = g; x.fillRect(0, 0, 1080, 780);
+    x.strokeStyle = 'rgba(217,178,106,.55)'; x.lineWidth = 3; x.beginPath(); x.roundRect(28, 28, 1024, 1294, 40); x.stroke();
+    T('QissMe Customs', 540, 104, '40px Forum', G, 'center'); T('Итоги ' + YR, 540, 196, '92px Forum', G, 'center');
+    x.save(); x.beginPath(); x.arc(540, 350, 108, 0, 7); x.fillStyle = '#23302b'; x.fill(); x.restore();
+    if (av) cover(av, 432, 242, 216, 216, 108); else T(nm.slice(0, 1).toUpperCase(), 540, 384, '100px Forum', G, 'center');
+    x.strokeStyle = '#D9B26A'; x.lineWidth = 6; x.beginPath(); x.arc(540, 350, 111, 0, 7); x.stroke();
+    T(nm, 540, 540, '76px Forum', '#EDE6D6', 'center', 940); T(yTitle(j), 540, 592, '500 36px Jost', '#D9B26A', 'center');
+    const hrs = Math.max(1, Math.round(j.dur / 3600)), S = [[j.g, plural(j.g, 'игра', 'игры', 'игр')], [pct(j.w, j.g) + '%', 'побед'], [j.mvp, 'MVP'], [hrs, plural(hrs, 'час в игре', 'часа в игре', 'часов в игре')]];
+    S.forEach(([v, l], i) => { const X = 72 + i * 239; x.fillStyle = 'rgba(255,255,255,.05)'; x.beginPath(); x.roundRect(X, 640, 219, 160, 26); x.fill(); T(String(v), X + 110, 724, '76px Forum', G, 'center', 200); T(l, X + 110, 772, '500 28px Jost', MU, 'center', 200); });
+    x.fillStyle = 'rgba(255,255,255,.05)'; x.beginPath(); x.roundRect(72, 824, 936, 250, 26); x.fill();
+    if (hr) cover(hr, 72, 824, 230, 250, 26, 0);
+    const L = hr ? 336 : 108; T('Герой года', L, 884, '500 28px Jost', MU); T(heroName(j.hero.id), L, 954, '70px Forum', '#EDE6D6', 'left', 640); T(games(j.hero.g) + ', ' + pct(j.hero.w, j.hero.g) + '% побед', L, 1004, '500 32px Jost', '#D9B26A'); T('Лучший матч: ' + j.best.k + ' / ' + j.best.d + ' / ' + j.best.a, L, 1048, '500 28px Jost', MU);
+    const R = [j.mate && ['Напарник года', nmOf(N, j.mate.acc)], j.rival && ['Главный соперник', nmOf(N, j.rival.acc)], j.streak > 1 && ['Лучшая серия', j.streak + ' ' + plural(j.streak, 'победа', 'победы', 'побед') + ' подряд']].filter(Boolean);
+    R.forEach(([l, v], i) => { const w = 936 / R.length, X = 72 + w * i + w / 2; T(l, X, 1146, '500 28px Jost', MU, 'center'); T(v, X, 1196, '44px Forum', '#EDE6D6', 'center', w - 24); });
+    T(location.host, 540, 1282, '500 28px Jost', MU, 'center');
+    const bl = await new Promise(ok => c.toBlob(ok, 'image/png')), a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = 'QissMe-' + YR + '-' + j.acc + '.png'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30e3);
+  } catch (e) { toast('Не получилось сделать картинку, попробуйте ещё раз'); }
+  b.disabled = false;
+}
+
+/* ---------- поздравление и подарок под ёлкой ---------- */
+const mskDate = () => new Date(Date.now() + 3 * 3600e3);
+const nyBefore = () => mskDate().getUTCMonth() === 11;
+const nyHello = () => (nyBefore() ? `С наступающим ${YR + 1}!` : isNY() ? `С Новым ${YR + 1} годом!` : `Увидимся в ${YR + 1}!`);
+const yearOn = () => { const d = mskDate(); return d.getUTCFullYear() === YR || (d.getUTCFullYear() === YR + 1 && d.getUTCMonth() < 2); };
+const nyPanel = () => (yearOn() ? `<section class="panel nypan" aria-labelledby="nypt">${giftSVG()}<h2 class="ut" id="nypt">${nyHello()}</h2>
+    <div class="btns"><a class="btn pri" href="/year" data-link>Итоги ${YR}</a>${me.acc ? `<a class="btn" href="/year/${Number(me.acc)}" data-link>Мои итоги</a>` : ''}<button data-a="gift">Открыть подарок</button></div></section>` : '');
+function giftSVG(cls = '') {
+  return `<svg class="gift ${cls}" viewBox="0 0 120 120" aria-hidden="true"><g class="gb"><rect x="18" y="52" width="84" height="58" rx="8" fill="#7d2f2a"/><rect x="18" y="52" width="84" height="14" fill="#000" opacity=".22"/><rect x="51" y="52" width="18" height="58" fill="#d9b26a"/><rect x="51" y="52" width="5" height="58" fill="#f1ddb0"/></g>
+    <g class="gl"><rect x="11" y="36" width="98" height="20" rx="7" fill="#96392f"/><rect x="51" y="36" width="18" height="20" fill="#d9b26a"/><rect x="51" y="36" width="5" height="20" fill="#f1ddb0"/><path d="M60 36C44 36 28 30 32 19s24-3 28 17c4-20 24-28 28-17s-12 17-28 17z" fill="#d9b26a" stroke="#8a6630" stroke-width="2"/><circle cx="60" cy="34" r="6" fill="#f1ddb0"/></g></svg>`;
+}
+// подарок у ёлки на главной: стоит там, где ствол, поэтому место считаем по самой ёлке
+function giftSpot() {
+  const n = document.querySelector('.nhero'), t = document.querySelector('.nytree'); let b = $('giftb');
+  if (view !== 'home' || !n || !t || innerWidth < 1101) { if (b) b.remove(); return; }
+  if (!b) { b = document.createElement('button'); b.id = 'giftb'; b.className = 'giftb'; b.dataset.a = 'gift'; b.title = 'Открыть подарок'; b.setAttribute('aria-label', 'Открыть подарок под ёлкой'); b.innerHTML = giftSVG(); n.append(b); }
+  const r = t.getBoundingClientRect(), q = n.getBoundingClientRect(), w = r.width * .3; b.style.width = w + 'px'; b.style.left = r.left - q.left + r.width * .06 + 'px'; b.style.top = r.bottom - q.top - w * .98 + 'px';
+}
+window.addEventListener('resize', () => giftSpot());
+const LUCK = ['Урна сама придёт к вам в руки. Просто стойте на линии.', 'Команда послушает ваш пинг. Целых два раза за год.', 'Мид-босс достанется вам, хотя вы просто проходили мимо.', 'Вы украдёте Возрождение на последней секунде и сделаете вид, что так и планировали.', 'В этом году вас ни разу не поймают в прыжке по канату. Ну, почти.', 'Керри скажет вам спасибо. Сохраните запись, никто не поверит.', 'Вы парируете так красиво, что соперник сам нажмёт на паузу.', 'Один удачный ульт. Но зато какой.', 'Ваш саппорт будет рядом. Даже если саппорт — это вы.', 'Вас возьмут первым пиком. Не удивляйтесь и не проиграйте линию.', 'Вы наконец купите тот самый предмет вовремя, а не после третьей смерти.', 'Серия из пяти побед уже ждёт. Не ложитесь спать на четвёртой.', 'Кто-то забудет забрать души. Угадайте, кто окажется рядом.', 'Крыши Нью-Йорка будут к вам добры: ни одного падения мимо каната.', 'Ваш любимый герой не попадёт в бан. Один раз.', 'Вы перестанете говорить «последняя игра». Потому что все будут последними.', 'Патрон выстоит. Чудом, но выстоит.', 'Вы придёте на кастомку вовремя, и все удивятся.', 'В новом году пинг будет ниже, чем число смертей. И то и другое маленьким.', 'Вас запомнят по одному легендарному моменту. Пусть это будет не фид.', 'Соперник купит контрпредмет слишком поздно. Наслаждайтесь.', 'Монетка капитана всегда упадёт вашей стороной.', 'Вы найдёте напарника, с которым выигрывают даже проигранные игры.', 'Невидимка пройдёт мимо и вас не заметит. Да, бывает и так.', 'Вам достанется MVP в матче, где вы просто хотели попробовать нового героя.', 'Год пройдёт без фразы «я афк на минутку» посреди драки.'];
+let giftN = 0, giftFw = null, giftT = 0;
+function giftOpen() {
+  let D = $('giftdlg');
+  if (!D) { D = document.createElement('dialog'); D.id = 'giftdlg'; D.className = 'giftdlg'; D.setAttribute('aria-label', 'Новогодний подарок'); document.body.append(D); D.addEventListener('close', () => { clearTimeout(giftT); if (giftFw) { giftFw.stop(); giftFw = null; } D.innerHTML = ''; }); }
+  if (giftFw) { giftFw.stop(); giftFw = null; }
+  giftN = 0;
+  D.innerHTML = `<canvas class="giftfw" aria-hidden="true"></canvas><button class="giftx" data-a="giftclose" aria-label="Закрыть">✕</button><div class="giftin"><h2>${nyHello()}</h2><button class="giftbox" data-a="gifttap" aria-label="Открыть подарок">${giftSVG()}</button><p class="giftq" role="status">Стучите по коробке</p></div>`;
+  if (!D.open) D.showModal();
+  D.querySelector('.giftbox').focus({ preventScroll: true });
+}
+const giftClose = () => { const D = $('giftdlg'); if (D && D.open) D.close(); };
+function giftTap() {
+  const D = $('giftdlg'), b = D && D.querySelector('.giftbox'); if (!b || b.classList.contains('open')) return;
+  giftN++; b.classList.remove('hit'); void b.offsetWidth; b.classList.add('hit'); b.style.setProperty('--gl', giftN / 3);
+  if (giftN < 3 && !calm()) { D.querySelector('.giftq').textContent = giftN === 1 ? 'Внутри что-то есть…' : 'Ещё разок!'; return; }
+  b.classList.add('open'); b.disabled = true;
+  if (!calm()) { giftFw = fireworks(D.querySelector('canvas'), false); giftFw.show(9000); }
+  giftT = setTimeout(() => {
+    const last = Number(D.dataset.l), k = (() => { let n; do n = Math.floor(Math.random() * LUCK.length); while (n === last); return n; })(); D.dataset.l = k;
+    const L = H.filter(h => h.heroId), h = L[Math.floor(Math.random() * L.length)];
+    D.querySelector('.giftin').innerHTML = `<h2>${nyHello()}</h2><div class="giftc">${h ? em(h, 'giftem') : ''}<div>${h ? `<span class="lbl">Герой удачи</span><b class="gifth">${esc(h.name)}</b>` : ''}<p>${esc(LUCK[k])}</p></div></div><div class="btns"><button class="pri" data-a="giftmore">Ещё подарок</button><a class="btn" href="${me.acc ? '/year/' + Number(me.acc) : '/year'}" data-link>${me.acc ? 'Мои итоги года' : 'Итоги года'}</a></div>`;
+  }, calm() ? 0 : 750);
+}
 
 /* ---------- админ-панель ---------- */
 const banOn = b => !!(b && (!b.until || b.until > Date.now()));
@@ -768,13 +921,14 @@ function go(path) { if (location.pathname !== path) history.pushState(null, '', 
 function route() {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(location.pathname);
   if (es) { es.close(); es = null; }
-  regClose(); fileClose(); clearInterval(listT); delete document.body.dataset.st; room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
-  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname);
+  regClose(); fileClose(); giftClose(); clearInterval(listT); delete document.body.dataset.st; room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
+  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname), yy = /^\/year(?:\/(\d{1,10}))?\/?$/.exec(location.pathname);
   if (m) { view = 'room'; code = m[1].toUpperCase(); shell(); connect(); }
   else if (/^\/stats\/?$/.test(location.pathname)) { view = 'stats'; code = null; statsView(); }
   else if (mm) { view = 'stats'; code = null; matchView(mm[1]); }
   else if (pp) { view = 'stats'; code = null; playerView(pp[1]); }
   else if (hh) { view = 'stats'; code = null; heroView(hh[1]); }
+  else if (yy) { view = 'year'; code = null; yearView(yy[1]); }
   else if (/^\/stream\/?$/.test(location.pathname)) { view = 'stream'; code = null; streamView(); }
   else if (/^\/admin\/?$/.test(location.pathname)) { view = 'admin'; code = null; adminView(); }
   else { view = 'home'; code = null; homeView(); loadList(); listT = setInterval(loadList, 8000); }
@@ -900,6 +1054,7 @@ function homeView() {
    </div>
    <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
   </section>
+  ${nyPanel()}
   ${ultraHTML()}
   <section class="panel setpanel">
     <details class="setts"><summary>Настройки драфта</summary>
@@ -1609,6 +1764,14 @@ document.addEventListener('click', async e => {
   else if (a === 'regopen') { if (await needNick()) regOpen(); }
   else if (a === 'regclose') regClose();
   else if (a === 'fileclose') fileClose();
+  else if (a === 'gift') giftOpen();
+  else if (a === 'giftclose') giftClose();
+  else if (a === 'gifttap') giftTap();
+  else if (a === 'giftmore') giftOpen();
+  else if (a === 'yflip') yFlip(b);
+  else if (a === 'yall') { const L = [...document.querySelectorAll('.yaw:not(.on)')]; L.forEach((x, i) => setTimeout(() => yFlip(x), calm() ? 0 : i * 70)); b.hidden = true; }
+  else if (a === 'ypic') yearPic(b);
+  else if (a === 'ylink') copy(location.origin + '/year/' + Number(b.dataset.acc), 'Ссылка скопирована');
   else if (a === 'ultracopy') copy('Game citadel/addons', 'Строка скопирована');
   else if (a === 'ultrafill') { $('furl').value = location.origin + ULTRA.file; $('fhow').value = ULTRA.how; $('fhow').hidden = false; }
   else if (a === 'prole') roleDo(b.dataset.r);
@@ -1823,7 +1986,7 @@ function winterApply() {
   let cv = $('snow');
   if (!on) { if (cv) cv.remove(); cancelAnimationFrame(snowRaf); snowRaf = 0; }
   else if (!cv) { cv = document.createElement('canvas'); cv.id = 'snow'; cv.setAttribute('aria-hidden', 'true'); const bd = document.querySelector('body>.backdrop'); if (bd) bd.after(cv); else document.body.prepend(cv); snowStart(cv); }
-  nyScene(); dialPaint(true); hdrH();
+  nyScene(); dialPaint(true); hdrH(); giftSpot();
 }
 function winterToggle() {
   const on = !(isWinter() && winterOn()), l = isNY() ? 'Новогоднее' : 'Зимнее';
