@@ -1132,6 +1132,8 @@ setInterval(() => { for (const [k, t] of nonces) if (Date.now() - t > 3600e3) no
    Ключи задаются в настройках Render: TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID (@канал или числовой id). В репозиторий их не класть.
    Пост один на запись: дальше сервер правит в нём счётчик, а когда запись закрыта или отменена, пишет об этом и убирает кнопку. */
 const { gameCard } = require('./card.js');
+const yearSum = require('./year.js');
+const YEAR = 2026;
 const TG = { token: String(process.env.TELEGRAM_BOT_TOKEN || '').trim(), chat: String(process.env.TELEGRAM_CHAT_ID || '').trim(), api: (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '') };
 const SITE = String(process.env.RENDER_EXTERNAL_URL || process.env.BASE_URL || 'https://deadlock-draft.onrender.com').replace(/\/$/, '');
 function tgOn() { return !!(TG.token && TG.chat); }
@@ -1225,7 +1227,7 @@ const BIG_FILES = { '/files/pak07_dir.rar': 'https://raw.githubusercontent.com/d
 function serveStatic(req, res, p) {
   if (Object.hasOwn(BIG_FILES, p)) { res.writeHead(302, { Location: BIG_FILES[p], 'Cache-Control': 'no-cache', ...SEC_HEADERS }); res.end(); return; }
   if (ICONS[p]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS }); res.end(Buffer.from(ICONS[p], 'base64')); return; }
-  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|stream|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
+  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|stream|year(\/\d{1,10})?|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
   if (f.startsWith('/files/')) { try { f = decodeURIComponent(f); } catch (e) { f = '/нет'; } if (f.includes('\0')) f = '/нет'; } // у файлов для скачивания бывают пробелы и кириллица в имени
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
@@ -1256,6 +1258,7 @@ function ogTags(req, p) {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(p), R = m && rooms.get(m[1].toUpperCase());
   const next = p === '/' ? regNext(null) : null, d = R ? R.d : next && next.startAt && next.status === 'reg' ? rooms.get(next.code).d : null;
   if (/^\/stats/.test(p)) { title = 'Статистика кастомок Deadlock'; desc = 'Игроки, герои, матчи и рекорды.'; }
+  if (/^\/year/.test(p)) { const a = mainAcc(p.split('/')[2]), n = a && (nickOf(a) || (pnames.get(a) || {}).n); title = n ? n + ': итоги ' + YEAR : 'Итоги ' + YEAR + ' · QissMe Customs'; desc = 'MVP года, номинации, герои и личные итоги каждого игрока.'; }
   if (d) {
     const n = Object.keys(d.pool || {}).length, size = d.mainSize || 12, open = d.status === 'reg' || d.status === 'gather';
     title = d.reg ? 'Кастомка Deadlock' + (d.startAt ? ' · ' + new Date(d.startAt).toLocaleString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow' }) + ' МСК' : '') : 'Драфт Deadlock · комната #' + d.code;
@@ -1307,6 +1310,12 @@ function summarize(mi) {
   }
   return { id: Number(mi.match_id), start: Number(mi.start_time) || 0, dur: Number(mi.duration_s) || 0, win: mi.winning_team, mode: mi.match_mode, players, kv };
 }
+// Матчи 2026 года лежат рядом с кодом: после перезапуска статистика и итоги есть сразу, даже если Deadlock API молчит
+try {
+  for (const [id, start, dur, win, mode, P, kv] of JSON.parse(fs.readFileSync(path.join(__dirname, 'history-2026.json'), 'utf8')))
+    metaSum.set(id, { id, start, dur, win, mode, kv, players: P.map(([acc, team, hero, k, d, a, nw, dmg, heal, lh, lvl, mvp]) => ({ acc: mainAcc(acc), team, hero, k, d, a, nw, dmg, heal, lh, lvl, mvp })) });
+  statsReady = metaSum.size > 0;
+} catch (e) { console.error('История 2026 не прочитана: ' + e.message); }
 async function loadMatch(id, allowSteam) {
   if (metaSum.has(id)) return metaSum.get(id);
   const f = metaFail.get(id);
@@ -1347,6 +1356,7 @@ async function scanStats(force) {
     statsReady = true;
   } finally { statsBusy = false; }
 }
+closeKnown();
 setTimeout(() => scanStats(true).catch(() => {}), 5000);
 setInterval(() => scanStats(false).catch(() => {}), 10 * 60e3).unref();
 
@@ -1663,6 +1673,14 @@ async function handle(req, res) {
     const rec = recordsOf(list, 0);
     const nm = await namesFor([...agg.map(x => x.acc), ...Object.values(rec).map(r => r.acc).filter(Boolean)]);
     return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 600).map(slim), players: agg, heroes: heroAgg(list), records: rec, names: nm });
+  }
+  const ym = /^\/api\/year(?:\/(\d{1,10}))?$/.exec(p);
+  if (ym && M === 'GET') {
+    // Итоги года: общие или одного игрока
+    const all = ourMatches(), acc = mainAcc(ym[1]);
+    if (!ym[1]) { const j = yearSum.general(all, YEAR); return send(res, 200, { ...j, names: await namesFor([...j.mvp, ...j.awards, ...Object.values(j.moments)].filter(Boolean).flatMap(x => [x.acc, x.acc2]).filter(Boolean)) }); }
+    const ly = all.filter(s => new Date(s.start * 1000 + 3 * 3600e3).getUTCFullYear() === YEAR), j = yearSum.personal(all, YEAR, acc, ladder(ly).findIndex(x => x.acc === acc) + 1);
+    return send(res, 200, { ...j, isMe: !!u.acc && mainAcc(u.acc) === acc, names: await namesFor([acc, ...['mate', 'luck', 'rival', 'vic', 'nem'].map(k => j[k] && j[k].acc), ...(j.awards || []).map(x => x.acc2)].filter(Boolean)) });
   }
   let hm = /^\/api\/stats\/hero\/(\d{1,4})$/.exec(p);
   if (hm && M === 'GET') {
