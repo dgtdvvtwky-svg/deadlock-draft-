@@ -73,7 +73,7 @@ function general(all, y) {
 }
 /* Личные итоги. Звание — то, в чём игрок сильнее всего по сравнению с остальными */
 const SKILL = { kills: a => a.k / a.g, help: a => a.a / a.g, dmg: a => a.dmg / a.g, alive: a => -a.d / a.g, heal: a => a.heal / a.g, wins: a => a.w / a.g, mvp: a => a.mvp / a.g, games: a => a.g, heroes: a => a.hl.length, main: a => (a.hl[0].g >= 4 ? a.hl[0].g / a.g : 0) };
-function personal(all, y, acc, place) {
+function personal(all, y, acc, place, of) {
   const list = all.filter(s => inYear(s, y)).sort((a, b) => a.start - b.start), D = agg(list), a = D.A[acc];
   if (!a) return { year: y, acc, g: 0 };
   const mine = list.filter(s => s.players.some(p => p.acc === acc)), me = s => s.players.find(p => p.acc === acc);
@@ -85,7 +85,7 @@ function personal(all, y, acc, place) {
   const luck = P.filter(p => p.tg >= 4 && p.tw / p.tg > .5).sort((p, q) => q.tw / q.tg - p.tw / p.tg || q.tg - p.tg)[0];
   let vic = null, nem = null; for (const k in D.kv) { const [x, z] = k.split('>').map(Number); if (x === acc && z && (!vic || D.kv[k] > vic.v)) vic = { acc: z, v: D.kv[k] }; if (z === acc && x && (!nem || D.kv[k] > nem.v)) nem = { acc: x, v: D.kv[k] }; }
   const mx = k => Math.max(...mine.map(s => me(s)[k]));
-  return { year: y, acc, g: a.g, w: a.w, k: a.k, d: a.d, a: a.a, dmg: a.dmg, dur: a.dur, ev: a.ev, evN: new Set(list.map(evening)).size, mvp: a.mvp, streak: a.streak, first: a.first, place: a.g >= MIN_P ? place : 0, of: pool.length,
+  return { year: y, acc, g: a.g, w: a.w, k: a.k, d: a.d, a: a.a, dmg: a.dmg, dur: a.dur, ev: a.ev, evN: new Set(list.map(evening)).size, mvp: a.mvp, streak: a.streak, first: a.first, place, of,
     hero: a.hl[0], heroN: a.hl.length, best: { id: b.id, start: b.start, won: bp.team === b.win, k: bp.k, d: bp.d, a: bp.a, dmg: bp.dmg, hero: bp.hero, mvp: bp.mvp }, max: { k: mx('k'), a: mx('a'), dmg: mx('dmg') },
     skills: skills.slice(0, 4), mate: mate || null, luck: luck && (!mate || luck.acc !== mate.acc) ? luck : null, rival: rival || null, vic: vic && vic.v > 2 ? vic : null, nem: nem && nem.v > 2 ? nem : null,
     awards: [...D.L.filter(x => x.mvp).sort((p, q) => q.mvp - p.mvp || p.g - q.g).slice(0, 3).flatMap((x, i) => (x === a ? [{ id: 'mvp', v: i + 1 }] : [])), ...awards(D).filter(x => x.acc === acc || (x.acc2 === acc && x.id !== 'hunt')).map(x => ({ id: x.id, v: x.v, acc2: x.acc2 ? (x.acc === acc ? x.acc2 : x.acc) : 0 }))] };

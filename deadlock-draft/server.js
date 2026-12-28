@@ -1134,6 +1134,9 @@ setInterval(() => { for (const [k, t] of nonces) if (Date.now() - t > 3600e3) no
 const { gameCard } = require('./card.js');
 const yearSum = require('./year.js');
 const YEAR = 2026;
+/* Сезоны кастомок: первый — всё до 1 января 2027 (полночь по Москве), второй — всё после. Для мест в первом сезоне нужно 10 игр */
+const S2_FROM = Number(process.env.S2_FROM) || Date.UTC(2026, 11, 31, 21) / 1000;
+const S1_MIN = 10;
 const TG = { token: String(process.env.TELEGRAM_BOT_TOKEN || '').trim(), chat: String(process.env.TELEGRAM_CHAT_ID || '').trim(), api: (process.env.TELEGRAM_API_URL || 'https://api.telegram.org').replace(/\/$/, '') };
 const SITE = String(process.env.RENDER_EXTERNAL_URL || process.env.BASE_URL || 'https://deadlock-draft.onrender.com').replace(/\/$/, '');
 function tgOn() { return !!(TG.token && TG.chat); }
@@ -1227,7 +1230,7 @@ const BIG_FILES = { '/files/pak07_dir.rar': 'https://raw.githubusercontent.com/d
 function serveStatic(req, res, p) {
   if (Object.hasOwn(BIG_FILES, p)) { res.writeHead(302, { Location: BIG_FILES[p], 'Cache-Control': 'no-cache', ...SEC_HEADERS }); res.end(); return; }
   if (ICONS[p]) { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400', ...SEC_HEADERS }); res.end(Buffer.from(ICONS[p], 'base64')); return; }
-  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|stream|year(\/\d{1,10})?|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
+  let f = p === '/' || /^\/r\/[A-Za-z0-9]{4,6}\/?$/.test(p) || /^\/(stats|admin|stream|season|year(\/\d{1,10})?|m\/\d{6,12}|p\/\d{1,10}|h\/\d{1,4})\/?$/.test(p) ? '/index.html' : p;
   if (f.startsWith('/files/')) { try { f = decodeURIComponent(f); } catch (e) { f = '/нет'; } if (f.includes('\0')) f = '/нет'; } // у файлов для скачивания бывают пробелы и кириллица в имени
   f = path.normalize(path.join(PUBLIC_DIR, f));
   if (!f.startsWith(PUBLIC_DIR + path.sep)) { res.writeHead(404); res.end(); return; }
@@ -1258,6 +1261,7 @@ function ogTags(req, p) {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(p), R = m && rooms.get(m[1].toUpperCase());
   const next = p === '/' ? regNext(null) : null, d = R ? R.d : next && next.startAt && next.status === 'reg' ? rooms.get(next.code).d : null;
   if (/^\/stats/.test(p)) { title = 'Статистика кастомок Deadlock'; desc = 'Игроки, герои, матчи и рекорды.'; }
+  if (/^\/season/.test(p)) { title = 'Второй сезон кастомок · QissMe'; desc = 'Старт 1 января. Рейтинг начинается с нуля. Итоги первого сезона: чемпионы, таблица и рекорды.'; }
   if (/^\/year/.test(p)) { const a = mainAcc(p.split('/')[2]), n = a && (nickOf(a) || (pnames.get(a) || {}).n); title = n ? n + ': итоги ' + YEAR : 'Итоги ' + YEAR + ' · QissMe Customs'; desc = 'MVP года, номинации, герои и личные итоги каждого игрока.'; }
   if (d) {
     const n = Object.keys(d.pool || {}).length, size = d.mainSize || 12, open = d.status === 'reg' || d.status === 'gather';
@@ -1336,6 +1340,10 @@ const humans = s => s.players.filter(p => p.acc).length;
 const knownIn = s => s.players.filter(p => known.has(p.acc)).length;
 function ours(s) { return pinned.has(s.id) || (s.mode === 2 && humans(s) >= 8 && knownIn(s) >= STATS_MIN_KNOWN); }
 function ourMatches() { return [...metaSum.values()].filter(ours).sort((a, b) => b.start - a.start); }
+// матчи одного сезона; без номера — текущий, но пока во втором сезоне нет игр, это первый
+const inSeason = (list, n) => (n === 'all' ? list : list.filter(s => (s.start < S2_FROM ? 1 : 2) === n));
+const seasonArg = (url, list) => { const v = url.searchParams.get('s'); return v === 'all' ? 'all' : v === '1' || v === '2' ? Number(v) : list.some(s => s.start >= S2_FROM) ? 2 : 1; };
+const seasonMin = n => (n === 1 ? S1_MIN : LAD_MIN);
 function closeKnown() {
   for (let i = 0; i < 4; i++) { let add = false; for (const s of metaSum.values()) if (ours(s)) for (const p of s.players) if (p.acc && !known.has(p.acc)) { known.add(p.acc); add = true; } if (!add) break; }
 }
@@ -1435,7 +1443,7 @@ function recordsOf(list, acc) {
 // Меньше LAD_MIN игр — место ниже всех, у кого игр хватает
 const LAD_MIN = 5;
 const ladScore = x => (x.w + 10) / (x.g + 20);
-const ladder = list => Object.values(playerAgg(list)).sort((a, b) => (b.g >= LAD_MIN) - (a.g >= LAD_MIN) || ladScore(b) - ladScore(a) || b.g - a.g || b.mvp - a.mvp);
+const ladder = (list, min = LAD_MIN) => Object.values(playerAgg(list)).sort((a, b) => (b.g >= min) - (a.g >= min) || ladScore(b) - ladScore(a) || b.g - a.g || b.mvp - a.mvp);
 
 /* Достижения: три ступени, всё считается по матчам кастомок. v — сколько есть, s — пороги */
 const ACH = [['games', [10, 25, 50]], ['wins', [5, 15, 30]], ['mvp', [1, 5, 10]], ['streak', [3, 5, 10]], ['heroes', [5, 10, 20]], ['main', [5, 10, 20]], ['kills', [15, 20, 30]], ['help', [20, 30, 40]], ['dmg', [50000, 100000, 200000]], ['clean', [1, 2, 3]], ['long', [2700, 3600, 4800]], ['mate', [5, 10, 15]]];
@@ -1443,6 +1451,13 @@ function achOf(list, acc, tot, heroes, mates, recs) {
   const v = { games: tot.g, wins: tot.w, mvp: tot.mvp, streak: recs.streak ? recs.streak.v : 0, heroes: heroes.length, main: Math.max(0, ...heroes.map(h => h.g)), kills: recs.k ? recs.k.v : 0, help: recs.a ? recs.a.v : 0, dmg: recs.dmg ? recs.dmg.v : 0, clean: 0, long: 0, mate: Math.max(0, ...Object.values(mates).map(m => m.g)) };
   for (const s of list) { const x = s.players.find(y => y.acc === acc); if (x && x.team === s.win) { if (!x.d && s.dur > 600) v.clean++; v.long = Math.max(v.long, s.dur); } }
   return ACH.map(([id, s]) => ({ id, v: v[id], s, l: s.filter(n => v[id] >= n).length }));
+}
+
+// достижения копятся за всё время, сезоны их не сбрасывают
+function achAll(mine, acc) {
+  const me = playerAgg(mine)[acc] || { g: 0, w: 0, mvp: 0, heroes: {} }, mates = {};
+  for (const s of mine) { const t = teamOfAcc(s, acc); for (const x of s.players) if (x.acc && x.acc !== acc && x.team === t) (mates[x.acc] = mates[x.acc] || { g: 0 }).g++; }
+  return achOf(mine, acc, me, Object.values(me.heroes).map(g => ({ g })), mates, recordsOf(mine, acc));
 }
 
 /* ---------- Лобби через бота Deadlock API ---------- */
@@ -1668,24 +1683,32 @@ async function handle(req, res) {
   if (p === '/api/stats' && M === 'GET') {
     scanStats(false).catch(() => {});
     const days = [7, 30].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 0;
-    const list = days ? ourMatches().filter(s => s.start * 1000 > Date.now() - days * 864e5) : ourMatches();
-    const agg = ladder(list);
+    const every = ourMatches(), sn = seasonArg(url, every);
+    const list = inSeason(every, sn).filter(s => !days || s.start * 1000 > Date.now() - days * 864e5);
+    const agg = ladder(list, days ? LAD_MIN : seasonMin(sn));
     const rec = recordsOf(list, 0);
     const nm = await namesFor([...agg.map(x => x.acc), ...Object.values(rec).map(r => r.acc).filter(Boolean)]);
-    return send(res, 200, { ready: statsReady, scanning: statsBusy, matches: list.slice(0, 600).map(slim), players: agg, heroes: heroAgg(list), records: rec, names: nm });
+    return send(res, 200, { season: sn, minG: days ? LAD_MIN : seasonMin(sn), has2: every.some(s => s.start >= S2_FROM), s2: S2_FROM * 1000, ready: statsReady, scanning: statsBusy, matches: list.slice(0, 600).map(slim), players: agg, heroes: heroAgg(list), records: rec, names: nm });
+  }
+  if (p === '/api/season/1' && M === 'GET') {
+    // Итоги закрытого первого сезона
+    const list = inSeason(ourMatches(), 1), j = yearSum.general(list, YEAR), lad = ladder(list, S1_MIN).filter(x => x.g >= S1_MIN), rec = recordsOf(list, 0);
+    const table = lad.slice(0, 10).map(({ heroes, ...x }) => x);
+    return send(res, 200, { ...j, from: list.length ? list[list.length - 1].start : 0, to: list.length ? list[0].start : 0, ranked: lad.length, table, records: rec, s2: S2_FROM * 1000,
+      names: await namesFor([...j.mvp, ...j.awards, ...table, ...Object.values(rec)].filter(Boolean).flatMap(x => [x.acc, x.acc2]).filter(Boolean)) });
   }
   const ym = /^\/api\/year(?:\/(\d{1,10}))?$/.exec(p);
   if (ym && M === 'GET') {
     // Итоги года: общие или одного игрока
     const all = ourMatches(), acc = mainAcc(ym[1]);
     if (!ym[1]) { const j = yearSum.general(all, YEAR); return send(res, 200, { ...j, names: await namesFor([...j.mvp, ...j.awards, ...Object.values(j.moments)].filter(Boolean).flatMap(x => [x.acc, x.acc2]).filter(Boolean)) }); }
-    const ly = all.filter(s => new Date(s.start * 1000 + 3 * 3600e3).getUTCFullYear() === YEAR), j = yearSum.personal(all, YEAR, acc, ladder(ly).findIndex(x => x.acc === acc) + 1);
+    const ly = all.filter(s => new Date(s.start * 1000 + 3 * 3600e3).getUTCFullYear() === YEAR), lad = ladder(ly, S1_MIN).filter(x => x.g >= S1_MIN), j = yearSum.personal(all, YEAR, acc, lad.findIndex(x => x.acc === acc) + 1, lad.length);
     return send(res, 200, { ...j, isMe: !!u.acc && mainAcc(u.acc) === acc, names: await namesFor([acc, ...['mate', 'luck', 'rival', 'vic', 'nem'].map(k => j[k] && j[k].acc), ...(j.awards || []).map(x => x.acc2)].filter(Boolean)) });
   }
   let hm = /^\/api\/stats\/hero\/(\d{1,4})$/.exec(p);
   if (hm && M === 'GET') {
     // Страница героя: как он играет в наших кастомках и кто на нём лучше всех
-    const id = Number(hm[1]), list = ourMatches();
+    const id = Number(hm[1]), every = ourMatches(), sn = seasonArg(url, every), list = inSeason(every, sn);
     const all = heroAgg(list), me = all.find(x => x.id === id) || { id, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, nw: 0, pl: 0 };
     const pl = {};
     for (const s of list) for (const x of s.players) {
@@ -1697,7 +1720,7 @@ async function handle(req, res) {
     const games = list.filter(s => s.players.some(x => x.hero === id)).slice(0, 30).map(s => { const x = s.players.find(y => y.hero === id); return { ...slim(s), who: x }; });
     const total = list.length;
     const nm = await namesFor([...best.map(b => b.acc), ...games.map(g => g.who.acc)]);
-    return send(res, 200, { hero: me, rank: all.findIndex(x => x.id === id) + 1, heroes: all.length, total, best, games, names: nm });
+    return send(res, 200, { season: sn, has2: every.some(s => s.start >= S2_FROM), hero: me, rank: all.findIndex(x => x.id === id) + 1, heroes: all.length, total, best, games, names: nm });
   }
   let sm = /^\/api\/stats\/match\/(\d{6,12})$/.exec(p);
   if (sm && M === 'GET') {
@@ -1733,7 +1756,7 @@ async function handle(req, res) {
   sm = /^\/api\/stats\/player\/(\d{1,10})$/.exec(p);
   if (sm && M === 'GET') {
     const acc = mainAcc(sm[1]);
-    const list = ourMatches().filter(s => s.players.some(x => x.acc === acc));
+    const every = ourMatches(), mine = every.filter(s => s.players.some(x => x.acc === acc)), sn = seasonArg(url, mine), list = inSeason(mine, sn);
     const me = playerAgg(list)[acc] || { acc, g: 0, w: 0, k: 0, d: 0, a: 0, dmg: 0, mvp: 0, top3: 0, heroes: {} };
     const opp = new Set(), mates = {};
     for (const s of list) { const t = teamOfAcc(s, acc); for (const x of s.players) { if (!x.acc || x.acc === acc) continue; if (x.team !== t) opp.add(x.acc); else { const m = mates[x.acc] || (mates[x.acc] = { acc: x.acc, g: 0, w: 0 }); m.g++; if (s.win === t) m.w++; } } }
@@ -1754,11 +1777,13 @@ async function handle(req, res) {
     const heroes = Object.values(hs).sort((a, b) => b.g - a.g || b.w - a.w);
     const [nm, prof] = await Promise.all([namesFor([acc, ...rivals.map(r => r.b), ...mt.map(m => m.acc), ...games.map(g => g.mvp)]), playerInfo(acc).then(pi => (pi && nickOf(acc) ? { ...pi, steamName: pi.name, name: nickOf(acc) } : pi)).catch(() => null)]);
     const adm = canModerate(u) ? { banned: banOn(admin.bans['a:' + acc]), streamer: admin.streamers[acc] || null, nsUntil: nsBlock(acc) } : null;
-    const lad = ladder(ourMatches()), lplace = lad.findIndex(x => x.acc === acc) + 1;
+    const s1l = ladder(inSeason(every, 1), S1_MIN).filter(x => x.g >= S1_MIN), s1p = s1l.findIndex(x => x.acc === acc) + 1, s1m = Math.max(0, ...s1l.map(x => x.mvp));
+    const seas1 = s1p ? { place: s1p, of: s1l.length, mvp: !!s1m && s1l[s1p - 1].mvp === s1m } : null;
+    const minG = seasonMin(sn), lad = ladder(inSeason(every, sn), minG).filter(x => x.g >= minG), lplace = lad.findIndex(x => x.acc === acc) + 1;
     const favSet = ((admin.fav && admin.fav[acc]) || []).filter(Boolean);
     const fav = favSet.length ? favSet : heroes.slice(0, 3).map(h => h.id);
     const recs = recordsOf(list, acc);
-    return send(res, 200, { acc, isMe: !!u.acc && mainAcc(u.acc) === acc, fav, favAuto: !favSet.length, ach: achOf(list, acc, me, heroes, mates, recs), place: lplace, ladderN: lad.length, records: recs, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
+    return send(res, 200, { acc, isMe: !!u.acc && mainAcc(u.acc) === acc, fav, favAuto: !favSet.length, ach: achAll(mine, acc), season: sn, has2: every.some(s => s.start >= S2_FROM), seas1, place: lplace, ladderN: lad.length, minG, records: recs, total: { ...me, ...extra }, heroes, rivals, mates: mt, games, names: nm, ready: statsReady, profile: prof, streamer: admin.streamers[acc] ? { url: admin.streamers[acc].url } : null, noshow: nsList(acc).length, mvpVotes: (admin.mvpv && admin.mvpv[acc]) || 0, admin: adm });
   }
   if (p === '/api/stats/vs' && M === 'GET') {
     // «Сравнить со мной»: сколько вместе в одной команде и друг против друга

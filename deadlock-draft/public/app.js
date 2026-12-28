@@ -343,6 +343,19 @@ const stTop = (title, back) => `<div class="top"><a href="${back || '/'}" class=
 
 /* ---------- статистика: вкладки Игроки / Герои / Матчи / Рекорды ---------- */
 let stDays = 0;
+/* сезоны: первый закрыт 1 января 2027, полночь по Москве. stS — выбранный сезон: '' (текущий), '1', '2' или 'all' */
+const S2_AT = Date.UTC(2026, 11, 31, 21);
+let stS = '', stSeq = 0; // stSeq: ответ на старое нажатие не должен затереть новый
+const seasQ = more => { const q = [stS ? 's=' + stS : '', more || ''].filter(Boolean).join('&'); return q ? '?' + q : ''; };
+const seasBtns = (j, more) => { const cur = stDays && more ? '' : String(j.season), L = (j.has2 ? [['2', 'Сезон 2'], ['1', 'Сезон 1'], ['all', 'Всё время']] : [['1', 'Сезон 1'], ['2', 'Сезон 2']]);
+  return `<div class="ptabs per" role="group" aria-label="Сезон">${L.map(([k, l]) => `<button class="ptab sm${cur === k ? ' on' : ''}" data-a="seas" data-s="${k}" aria-pressed="${cur === k}">${l}</button>`).join('')}${more || ''}</div>`; };
+const seasNone = j => (j.season === 2 && Date.now() < S2_AT ? `Второй сезон начнётся 1 января. <a href="/season" data-link>Подробнее</a>` : '');
+async function seasSet(k) {
+  stS = k; stDays = 0; const p = location.pathname, q = ++stSeq;
+  if (p === '/stats' || p === '/stats/') { const j = await api('/api/stats' + seasQ()); if (q === stSeq && view === 'stats' && !j.error) { SV = j; paintStats(); } }
+  else if (p.startsWith('/h/')) heroView(p.split('/')[2]);
+  else if (p.startsWith('/p/') && PV) { const j = await api('/api/stats/player/' + PV.acc + seasQ()); if (q === stSeq && !j.error && PV && PV.acc === j.acc) { PV = j; pvN = 10; paintProfile(); } }
+}
 let SV = null, stTab = 'p', stQ = '', stMin = false, stSort = '', stDir = -1, stFA = '', stFH = '';
 const STABS = [['p', 'Игроки'], ['h', 'Герои'], ['m', 'Матчи'], ['r', 'Рекорды']];
 const heroName = id => (HID[id] ? HID[id].name : 'Герой ' + id);
@@ -350,19 +363,20 @@ const hlink = (id, cls = 'sm') => { const h = HID[id]; return h ? `<a class="hlk
 async function statsView() {
   const t = new URLSearchParams(location.search).get('t'); if (STABS.some(x => x[0] === t)) stTab = t;
   $('app').innerHTML = stTop('Статистика') + '<div id="sv"><div class="card"><p class="mu">Загружаем матчи…</p></div></div>';
-  const j = await api('/api/stats' + (stDays ? '?days=' + stDays : '')); if (view !== 'stats') return;
+  const sq = new URLSearchParams(location.search).get('s'); stS = ['1', '2', 'all'].includes(sq) ? sq : ''; stDays = 0;
+  const j = await api('/api/stats' + seasQ()); if (view !== 'stats') return;
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
   SV = j; paintStats();
 }
 function stPlayersRows() {
   const N = SV.names || {}, q2 = stQ.trim().toLowerCase();
-  let P = (SV.players || []).filter(x => x.g > 0).map((x, i) => ({ ...x, place: i + 1 }));
+  let P = (SV.players || []).filter(x => x.g > 0).map((x, i) => ({ ...x, place: x.g >= (SV.minG || 1) ? i + 1 : 999 }));
   if (stMin) P = P.filter(x => x.g >= 5);
   if (q2) P = P.filter(x => nmOf(N, x.acc).toLowerCase().includes(q2));
   const val = { g: x => x.g, w: x => x.g ? x.w / x.g : 0, kda: x => (x.k + x.a) / Math.max(1, x.d), mvp: x => x.mvp, dmg: x => x.g ? x.dmg / x.g : 0 }[stSort];
   if (val) P.sort((a, b) => (val(b) - val(a)) * (stDir < 0 ? 1 : -1) || a.place - b.place);
   if (!P.length) return `<p class="mu">${q2 || stMin ? 'Никого не нашли.' : SV.ready ? 'Пока нет сыгранных матчей.' : 'Собираем историю матчей, обновите страницу через минуту.'}</p>`;
-  return P.map(x => `<div class="lrow st"><span class="lnum${x.place < 4 ? ' m' + x.place : ''}">${x.place}</span>${plink(N, x.acc)}<span>${x.g}</span><span class="wrc ${pct(x.w, x.g) >= 50 ? 'okc' : 'bad'}" style="--w:${pct(x.w, x.g)}%">${pct(x.w, x.g)}%</span><span>${kdaOf(x)}</span><span>${x.mvp ? '<span class="mvp m1">×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">${fmtK(Math.round(x.dmg / Math.max(1, x.g)))}</span></div>`).join('');
+  return P.map(x => `<div class="lrow st"><span class="lnum${x.place < 4 ? ' m' + x.place : ''}"${x.place > 900 ? ` title="Место в таблице — от ${SV.minG} игр"` : ''}>${x.place > 900 ? '–' : x.place}</span>${plink(N, x.acc)}<span>${x.g}</span><span class="wrc ${pct(x.w, x.g) >= 50 ? 'okc' : 'bad'}" style="--w:${pct(x.w, x.g)}%">${pct(x.w, x.g)}%</span><span>${kdaOf(x)}</span><span>${x.mvp ? '<span class="mvp m1">×' + x.mvp + '</span>' : '<span class="mu">—</span>'}</span><span class="mu">${fmtK(Math.round(x.dmg / Math.max(1, x.g)))}</span></div>`).join('');
 }
 function stMatchRow(m, N) {
   const ic = a => a.map(h => hico(h)).join('');
@@ -398,8 +412,9 @@ function paintStats() {
       ${M.length ? evenings(M, N) : `<p class="mu">${stFA || stFH ? 'Таких матчей нет.' : 'Матчей пока нет.'}</p>`}
       <div class="addm"><input id="addmid" inputmode="numeric" placeholder="Номер матча Deadlock"><button data-a="addmatch">Добавить</button></div></div>`;
   } else body = `<div class="card"><h2>Рекорды</h2>${recCards(j.records || {}, N, false)}</div>`;
-  const per = [[0, 'Всё время'], [30, 'Месяц'], [7, 'Неделя']].map(([d, l]) => `<button class="ptab sm${stDays === d ? ' on' : ''}" data-a="stdays" data-d="${d}">${l}</button>`).join('');
-  $('sv').innerHTML = `<div class="sttop"><div class="ptabs">${tabs}</div><div class="ptabs per" aria-label="Период">${per}</div></div>${body}`;
+  const per = [[30, 'Месяц'], [7, 'Неделя']].map(([d, l]) => `<button class="ptab sm${stDays === d ? ' on' : ''}" data-a="stdays" data-d="${d}">${l}</button>`).join('');
+  const none = !(j.matches || []).length && seasNone(j); if (none) body = `<div class="card"><p>${none}</p></div>`;
+  $('sv').innerHTML = `<div class="sttop"><div class="ptabs">${tabs}</div>${seasBtns(j, per)}</div>${body}`;
 }
 /* итоги вечера: игры, сыгранные подряд (перерыв меньше 3 часов), собираются в один вечер */
 function evenings(M, N) {
@@ -418,7 +433,7 @@ function evenings(M, N) {
 async function heroView(id) {
   id = Number(id); const h = HID[id];
   $('app').innerHTML = stTop('Герой', '/stats?t=h') + '<div id="sv"><div class="card"><p class="mu">Загружаем героя…</p></div></div>';
-  const j = await api('/api/stats/hero/' + id); if (view !== 'stats') return;
+  const j = await api('/api/stats/hero/' + id + seasQ()); if (view !== 'stats') return;
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
   const N = j.names || {}, x = j.hero, g = x.g;
   const t = (l, v, sub, cls = '') => `<div class="stile"><span class="lbl">${l}</span><b class="${cls}">${v}</b>${sub ? `<span class="mu sm">${sub}</span>` : ''}</div>`;
@@ -426,7 +441,7 @@ async function heroView(id) {
     <div class="stiles">${t('Игры', g, j.total ? Math.round(g / j.total * 100) + '% матчей' : '')}${t('Винрейт', g ? pct(x.w, g) + '%' : '—', g ? `${x.w}П – ${g - x.w}П` : '', g ? (pct(x.w, g) >= 50 ? 'okc' : 'bad') : '')}${t('KDA', g ? kdaOf(x) : '—', g ? `${(x.k / g).toFixed(1)} / ${(x.d / g).toFixed(1)} / ${(x.a / g).toFixed(1)}` : '')}${t('Урон за игру', g ? fmtK(Math.round(x.dmg / g)) : '—', g ? fmtK(Math.round(x.nw / g)) + ' душ' : '')}</div></section>`;
   const best = (j.best || []).map((r, i) => `<div class="lrow hb"><span class="lnum">${i + 1}</span>${plink(N, r.acc)}<span>${r.g}</span><span class="${pct(r.w, r.g) >= 50 ? 'okc' : 'bad'}">${pct(r.w, r.g)}%</span><span>${kdaOf(r)}</span><span class="mu">${fmtK(Math.round(r.dmg / r.g))}</span></div>`).join('');
   const games = (j.games || []).map(m => { const w = m.who || {}, won = w.team === m.win; return `<a class="gm hg ${won ? 'w' : 'l'}" href="/m/${m.id}" data-link><span class="gr"><b>${won ? 'Победа' : 'Поражение'}</b><span class="mu sm">${esc(nmOf(N, w.acc))}</span></span><span class="gk"><span><b>${w.k}</b> / <span class="bad">${w.d}</span> / ${w.a}</span><span class="mu sm">KDA ${kdaOf(w)}</span></span><span class="gs"><b>${fmtK(w.dmg || 0)}</b><span class="mu sm">урона</span></span><span class="gt"><span>${mins(m.dur)}</span><span class="mu sm">${esc(agoS(m.start))}</span></span></a>`; }).join('');
-  $('sv').innerHTML = `${head}<div class="stgrid"><div class="card"><h2>Кто лучше всех на нём играет</h2>${best ? `<div class="lhead hb"><span>#</span><span>Игрок</span><span>Игры</span><span>Победы</span><span>KDA</span><span>Урон</span></div>${best}` : '<p class="mu">Пока никто.</p>'}</div>
+  $('sv').innerHTML = `<div class="sttop seasr">${seasBtns(j)}</div>${head}<div class="stgrid"><div class="card"><h2>Кто лучше всех на нём играет</h2>${best ? `<div class="lhead hb"><span>#</span><span>Игрок</span><span>Игры</span><span>Победы</span><span>KDA</span><span>Урон</span></div>${best}` : '<p class="mu">Пока никто.</p>'}</div>
     <div class="card"><h2>Последние игры на герое</h2>${games ? `<div class="gml">${games}</div>` : '<p class="mu">Игр пока нет.</p>'}</div></div>`;
 }
 
@@ -479,7 +494,7 @@ function achRow(L) {
 async function playerView(acc) {
   acc = Number(acc);
   $('app').innerHTML = stTop('Профиль игрока', '/stats') + '<div id="sv"><div class="card"><p class="mu">Загружаем профиль…</p></div></div>';
-  const j = await api('/api/stats/player/' + acc); if (view !== 'stats') return;
+  stS = ''; const j = await api('/api/stats/player/' + acc); if (view !== 'stats') return;
   if (j.error) { $('sv').innerHTML = `<div class="card"><p class="mu">${esc(j.error)}</p></div>`; return; }
   if (j.acc && j.acc !== acc) history.replaceState(null, '', '/p/' + j.acc); // твинк: показываем основной профиль
   PV = j; pvTab = 'm'; favEdit = false; pvN = 10; paintProfile();
@@ -510,7 +525,7 @@ function paintProfile() {
     <div class="pav">${av ? `<img src="${esc(av)}" alt="">` : '<span class="av l"></span>'}</div>
     <div class="pmain"><div class="pname"><h1>${esc(name)}</h1>${strB(acc)}${st && safeUrl(st.url) ? `<a class="btn small strbtn" href="${esc(st.url)}" target="_blank" rel="noopener">Смотреть стрим</a>` : ''}</div>
       <div class="plinks">${P.statlocker ? `<a href="${esc(safeUrl(P.statlocker))}" target="_blank" rel="noopener">StatLocker ↗</a>` : ''}<a href="https://steamcommunity.com/profiles/${(BigInt(acc) + 76561197960265728n).toString()}" target="_blank" rel="noopener">Steam ↗</a><span class="mu sm">ID ${acc}</span></div>
-      ${rank}${j.mvpVotes ? `<span class="pmv" title="Сколько раз игроки голосовали за него как за MVP">Голоса за MVP: <b>${Number(j.mvpVotes)}</b></span>` : ''}${j.noshow ? `<span class="pns" title="Записался, но не подтвердил готовность, когда открыли лобби">Неявки за месяц: <b>${Number(j.noshow)}</b></span>` : ''}${achRow(j.ach || [])}</div>
+      ${rank}${j.mvpVotes ? `<span class="pmv" title="Сколько раз игроки голосовали за него как за MVP">Голоса за MVP: <b>${Number(j.mvpVotes)}</b></span>` : ''}${j.noshow ? `<span class="pns" title="Записался, но не подтвердил готовность, когда открыли лобби">Неявки за месяц: <b>${Number(j.noshow)}</b></span>` : ''}${seasTag(j.seas1)}${achRow(j.ach || [])}</div>
     <div class="pplace"><span class="lbl">Место в матче</span>${T.commonPlace ? `<span class="mu sm">чаще всего</span><b>${T.commonPlace}-е</b><span class="mu sm">в среднем</span><b>${T.avgPlace}</b>` : '<span class="mu sm">нет данных</span>'}</div>
     <div class="ptop"><span class="lbl">Топ в рейтинге</span>${top || '<span class="mu sm">нет игр в рейтинге</span>'}</div>
     ${adm}</section>`;
@@ -519,7 +534,7 @@ function paintProfile() {
     <div class="tiles">${tile('Винрейт', g ? pct(T.w, g) + '%' : '—', g ? `${T.w}П – ${g - T.w}П` : 'игр пока нет', g && pct(T.w, g) >= 50 ? 'okc' : g ? 'bad' : '')}
     ${tile('KDA', g ? kdaOf(T) : '—', g ? `${(T.k / g).toFixed(1)} / ${(T.d / g).toFixed(1)} / ${(T.a / g).toFixed(1)}` : '')}
     ${tile('Игры', g, T.dur ? Math.round(T.dur / 3600) + ' ч в игре' : '')}
-    ${tile('Место в таблице', j.place ? '#' + j.place : '—', j.place ? 'из ' + j.ladderN : 'нет игр')}
+    ${tile('Место в таблице', j.place ? '#' + j.place : '—', j.place ? 'из ' + j.ladderN : g ? 'нужно ' + j.minG + ' игр' : 'нет игр')}
     ${tile('Серия побед', (j.records && j.records.now) || 0, j.records && j.records.streak ? 'лучшая: ' + j.records.streak.v : '')}
     ${tile('MVP', T.mvp || 0, g ? `в топ-3: ${T.top3 || 0}` : '')}
     ${tile('Души за игру', g ? fmtK(Math.round(T.nw / g)) : '—', g && T.dur ? Math.round(T.nw / (T.dur / 60)) + ' в минуту' : '')}
@@ -542,7 +557,7 @@ function paintProfile() {
     : pvTab === 'r' ? `<div class="card"><h2>Личные рекорды</h2>${recCards(j.records || {}, N, true)}</div>`
     : pvTab === 'h' ? `<div class="card"><h2>Пул героев в кастомках</h2>${heroes}</div>`
     : pvTab === 'p' ? `<div class="stgrid"><div class="card"><h2>Противостояния</h2>${rv || '<p class="mu">Пока нет.</p>'}</div><div class="card"><h2>Чаще всего в команде с</h2>${mt || '<p class="mu">Пока нет.</p>'}</div></div>`
-    : `<div class="card"><h2>Последние кастомки</h2>${matches ? `<div class="gml">${matches}</div>${more > 0 ? '<button class="morem" data-a="pmore">Показать ещё</button>' : ''}` : `<p class="mu">${j.ready ? 'Игр пока нет.' : 'Собираем историю, обновите страницу через минуту.'}</p>`}</div>`;
+    : `<div class="card"><h2>Последние кастомки</h2>${matches ? `<div class="gml">${matches}</div>${more > 0 ? '<button class="morem" data-a="pmore">Показать ещё</button>' : ''}` : `<p class="mu">${seasNone(j) || (j.ready ? 'В этом сезоне игр нет.' : 'Собираем историю, обновите страницу через минуту.')}</p>`}</div>`;
   const HSm = {}; for (const h of (j.heroes || [])) HSm[h.id] = h;
   const favC = (j.fav || []).map(id => { const hh = HID[id], s2 = HSm[id]; if (!hh) return '';
     return `<a class="favc" href="/h/${id}" data-link>${em(hh, 'fc')}<span class="favb"><b>${esc(hh.name)}</b>${s2 ? `<span><span class="${pct(s2.w, s2.g) >= 50 ? 'okc' : 'bad'}">${pct(s2.w, s2.g)}%</span> · ${s2.g} ${plural(s2.g, 'игра', 'игры', 'игр')}</span><span class="mu sm">KDA ${kdaOf(s2)} · ${fmtK(Math.round(s2.dmg / s2.g))} урона</span>` : '<span class="mu sm">в кастомках ещё не играл</span>'}</span></a>`; }).join('');
@@ -553,7 +568,7 @@ function paintProfile() {
     : `<section class="card favs"><div class="favh"><h2>${j.favAuto && favC ? 'Чаще всего в кастомках' : 'Любимые герои'}</h2>${j.isMe ? `<button class="ghost small" data-a="favedit">${j.favAuto ? 'Выбрать своих' : 'Изменить'}</button>` : ''}</div>
       ${favC ? `<div class="favg">${favC}</div>` : `<p class="mu">${j.isMe ? 'Вы ещё не выбрали любимых героев.' : 'Игрок ещё не выбрал любимых героев.'}</p>`}</section>`;
   const cmpC = me.acc && !j.isMe && j.acc !== me.acc ? '<section class="card cmp" id="cmpC"><p class="mu sm">Сравниваем с вами…</p></section>' : '';
-  $('sv').innerHTML = `${head}${fav}${cmpC}<div class="pgrid"><div class="pmainc"><div class="ptabs">${tabs}</div>${body}</div><aside>${over}</aside></div>`;
+  $('sv').innerHTML = `${head}${fav}${cmpC}<div class="sttop seasr">${seasBtns(j)}</div><div class="pgrid"><div class="pmainc"><div class="ptabs">${tabs}</div>${body}</div><aside>${over}</aside></div>`;
   if (cmpC) cmpLoad(j.acc);
   if (pvTab === 'y') yearLoad(j.acc, $('pyear'));
 }
@@ -671,6 +686,35 @@ async function yearView(acc) {
     <section class="ysec"><div class="card"><h2>Наши вечера</h2><p class="yhint">Самый жаркий: ${yDay(hot[0])}, ${games(hot[1])} за вечер.</p><div class="yev">${j.evenings.map(e => `<div class="${e === hot ? 'hot' : ''}" title="${yDay(e[0])}: ${games(e[1])}"><i style="height:${Math.round(e[1] / mx * 100)}%"><b>${e[1]}</b></i><span>${e[0].slice(8)}.${e[0].slice(5, 7)}</span></div>`).join('')}</div></div></section>
     <section class="ysec yend">${giftSVG()}<h2>${nyHello()}</h2><p>Спасибо, что играли с нами в этом году.</p><button class="pri big" data-a="gift">Открыть подарок</button></section>`;
 }
+/* ---------- сезоны: итоги первого и анонс второго ---------- */
+const LAUR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21c-3-2-5-5-5-9s2-7 4-9M16 21c3-2 5-5 5-9s-2-7-4-9M4 8l3 1M3.2 13l3-.5M5 17.5l2.5-2M20 8l-3 1M20.8 13l-3-.5M19 17.5l-2.5-2"/></svg>';
+const seasTag = x => (x && (x.place < 4 || x.mvp) ? `<a class="seast s${x.place < 4 ? x.place : 1}" href="/season" data-link>${LAUR}<span>Сезон 1: ${[x.place === 1 ? 'чемпион' : x.place < 4 ? x.place + '-е место' : '', x.mvp ? 'MVP' : ''].filter(Boolean).join(', ')}</span></a>` : '');
+// первая кастомка сезона: обычное воскресенье, 16:00 по Москве
+const s2First = () => { const d = new Date(S2_AT); d.setUTCHours(13, 0, 0, 0); while (d.getTime() < S2_AT || d.getUTCDay() !== 0) d.setUTCDate(d.getUTCDate() + 1); return d.getTime(); };
+const s2When = () => { const n = Math.ceil((S2_AT - Date.now()) / 864e5); return n > 1 ? `Старт 1 января, через ${n} ${plural(n, 'день', 'дня', 'дней')}` : n === 1 ? 'Старт уже завтра' : 'Идёт с 1 января'; };
+const seasPanel = () => (Date.now() < S2_AT + 40 * 864e5 ? `<section class="panel s2pan" aria-labelledby="s2t"><span class="s2n" aria-hidden="true">II</span><div class="ut"><h2 id="s2t">Второй сезон кастомок</h2><p>${s2When()}</p></div>
+    <div class="btns">${Date.now() < S2_AT ? '' : '<a class="btn" href="/stats?s=2" data-link>Таблица</a>'}<a class="btn pri" href="/season" data-link>${Date.now() < S2_AT ? 'Подробнее' : 'Итоги первого'}</a></div></section>` : '');
+async function seasonView() {
+  $('app').innerHTML = '<div id="yv"><p class="mu yload">Загружаем итоги сезона…</p></div>';
+  const j = await api('/api/season/1'), el = $('yv'); if (!el || view !== 'year') return;
+  if (j.error || !j.games) { el.innerHTML = `<div class="card"><p class="mu">${esc(j.error || 'Итоги ещё собираются, обновите страницу через минуту.')}</p></div>`; return; }
+  const N = j.names || {}, T = j.table || [], dm = t => new Date(t * 1000).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', timeZone: 'Europe/Moscow' }), hrs = Math.round(j.dur / 3600);
+  const pod = (x, n) => (x ? `<a class="ypd p${n}" href="/p/${x.acc}" data-link>${yAv(N, x.acc)}<b>${esc(nmOf(N, x.acc))}</b><span>${pct(x.w, x.g)}% побед, ${games(x.g)}</span><i>${n}</i></a>` : '');
+  const A = Object.fromEntries(j.awards.map(x => [x.id, x])), m = j.mvp[0];
+  const row = (id, x, t, l) => (x ? `<a class="yman" href="/p/${x.acc}" data-link>${yAv(N, x.acc, 's')}<span><span class="lbl">${l || YAW[id][0]}</span><b>${esc(nmOf(N, x.acc))}${x.acc2 ? ' и ' + esc(nmOf(N, x.acc2)) : ''}</b><span class="mu">${t || esc(YAW[id][1](x))}</span></span></a>` : '');
+  const top = m && row('mvp', m, `${m.mvp} ${plural(m.mvp, 'раз', 'раза', 'раз')} MVP`, 'MVP сезона'), hh = j.heroes[0], hx = hh && HID[hh.id];
+  const next = `<section class="ysec"><div class="s2big"><span class="s2n" aria-hidden="true">II</span><div><h2>${Date.now() < S2_AT ? 'Второй сезон начнётся 1 января' : 'Второй сезон идёт'}</h2><ul><li>Таблица, места и рекорды начинаются с нуля.</li><li>Первый сезон сохранён, его можно открыть в статистике и в профиле.</li><li>Достижения остаются и копятся дальше.</li></ul><p class="s2d">${Date.now() < s2First() ? 'Первая кастомка: ' + mskTxt(s2First()) : 'Кастомки по воскресеньям, 16:00 МСК'}</p></div></div></section>`;
+  el.innerHTML = `<header class="yhero shero"><span class="lbl">QissMe Customs</span><h1>Первый сезон <b>завершён</b></h1><p class="yhint">${dm(j.from)} – ${dm(j.to)}</p>
+      <div class="ysts">${yStat(j.games, plural(j.games, 'матч', 'матча', 'матчей'))}${yStat(j.players, plural(j.players, 'игрок', 'игрока', 'игроков'))}${yStat(j.evenings.length, plural(j.evenings.length, 'вечер', 'вечера', 'вечеров'))}${yStat(hrs, plural(hrs, 'час в игре', 'часа в игре', 'часов в игре'))}</div></header>
+    <section class="ysec"><h2>Чемпионы</h2><div class="ypod">${pod(T[1], 2)}${pod(T[0], 1)}${pod(T[2], 3)}</div></section>
+    ${next}
+    <section class="ysec ytwo s1two"><div class="card"><h2>Итоговая таблица</h2><div class="lhead st s1t"><span>#</span><span>Игрок</span><span>Игры</span><span>Победы</span><span>KDA</span><span>MVP</span></div>${T.map((x, i) => `<div class="lrow st s1t"><span class="lnum${i < 3 ? ' m' + (i + 1) : ''}">${i + 1}</span>${plink(N, x.acc)}<span>${x.g}</span><span class="${pct(x.w, x.g) >= 50 ? 'okc' : 'bad'}">${pct(x.w, x.g)}%</span><span>${kdaOf(x)}</span><span>${x.mvp ? '×' + x.mvp : '–'}</span></div>`).join('')}
+        <p class="yhint">Места среди ${j.ranked} ${plural(j.ranked, 'игрока', 'игроков', 'игроков')}, у кого от 10 игр.</p><a class="btn" href="/stats?s=1" data-link>Вся таблица</a></div>
+      <div class="card"><h2>Лучшие в сезоне</h2><div class="ymen one">${top || ''}${row('kda', A.kda)}${row('streak', A.streak, '', 'Лучшая серия')}${row('games', A.games)}${row('help', A.help)}${row('duo', A.duo, '', 'Дуэт сезона')}${hh ? `<a class="yman" href="/h/${hh.id}" data-link>${hx ? em(hx, 'yhs') : ''}<span><span class="lbl">Герой сезона</span><b>${esc(heroName(hh.id))}</b><span class="mu">${games(hh.g)}</span></span></a>` : ''}</div></div></section>
+    <section class="ysec"><div class="card"><h2>Рекорды сезона</h2>${recCards(j.records || {}, N, false)}</div></section>
+    <div class="btns ybk"><a class="btn" href="/year" data-link>Итоги года и номинации</a>${me.acc ? `<a class="btn" href="/p/${Number(me.acc)}" data-link>Мой профиль</a>` : ''}</div>`;
+}
+
 /* звание — то, в чём игрок сильнее остальных */
 const YSK = { kills: ['Гроза улиц', 'Убийства'], help: ['Душа команды', 'Помощь'], dmg: ['Тяжёлая рука', 'Урон'], alive: ['Неуловимый', 'Выживание'], heal: ['Ангел-хранитель', 'Лечение'], wins: ['Победитель', 'Победы'], mvp: ['Звезда вечера', 'MVP'], games: ['Завсегдатай клуба', 'Сыграно игр'], heroes: ['Мастер на все руки', 'Разные герои'], main: ['Верный герою', 'Верность герою'] };
 const yTitle = j => (j.g < 5 ? 'Гость клуба' : j.skills[0] && j.skills[0].p >= 60 ? YSK[j.skills[0].id][0] : 'Свой человек');
@@ -922,12 +966,13 @@ function route() {
   const m = /^\/r\/([A-Za-z0-9]{4,6})\/?$/.exec(location.pathname);
   if (es) { es.close(); es = null; }
   regClose(); fileClose(); giftClose(); clearInterval(listT); delete document.body.dataset.st; room = null; sel = null; delArm = 0; pending = false; lastStepSeen = -1; lastPSeen = -1;
-  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname), yy = /^\/year(?:\/(\d{1,10}))?\/?$/.exec(location.pathname);
+  const mm = /^\/m\/(\d{6,12})\/?$/.exec(location.pathname), pp = /^\/p\/(\d{1,10})\/?$/.exec(location.pathname), hh = /^\/h\/(\d{1,4})\/?$/.exec(location.pathname), sz = /^\/season\/?$/.test(location.pathname), yy = /^\/year(?:\/(\d{1,10}))?\/?$/.exec(location.pathname);
   if (m) { view = 'room'; code = m[1].toUpperCase(); shell(); connect(); }
   else if (/^\/stats\/?$/.test(location.pathname)) { view = 'stats'; code = null; statsView(); }
   else if (mm) { view = 'stats'; code = null; matchView(mm[1]); }
   else if (pp) { view = 'stats'; code = null; playerView(pp[1]); }
   else if (hh) { view = 'stats'; code = null; heroView(hh[1]); }
+  else if (sz) { view = 'year'; code = null; seasonView(); }
   else if (yy) { view = 'year'; code = null; yearView(yy[1]); }
   else if (/^\/stream\/?$/.test(location.pathname)) { view = 'stream'; code = null; streamView(); }
   else if (/^\/admin\/?$/.test(location.pathname)) { view = 'admin'; code = null; adminView(); }
@@ -1054,6 +1099,7 @@ function homeView() {
    </div>
    <aside class="panel glass rooms"><div class="sh"><h2>Открытые комнаты</h2><span class="cnt" id="rcnt" hidden></span></div><div class="rlist" id="rlist"><span class="mu sm">Загрузка…</span></div></aside>
   </section>
+  ${seasPanel()}
   ${nyPanel()}
   ${ultraHTML()}
   <section class="panel setpanel">
@@ -1830,7 +1876,8 @@ document.addEventListener('click', async e => {
   else if (a === 'adheroon') { const j = await adminAct('/api/admin/hero', { id: b.dataset.id, off: false }); if (j) { toast('Герой снова доступен'); loadFlags(); } }
   else if (a === 'adhost') { const j = await adminAct('/api/admin/hosts', { acc: Number(b.dataset.acc), nick: b.dataset.nick || '', on: b.dataset.on === '1' }); if (j) { toast(b.dataset.on === '1' ? 'Право хоста выдано' : 'Право хоста снято'); loadFlags(); } }
   else if (a === 'copycode') copy(lob().code || '', 'Код лобби скопирован');
-  else if (a === 'stdays') { stDays = Number(b.dataset.d) || 0; $('sv').innerHTML = '<div class="card"><p class="mu">Загружаем…</p></div>'; const j = await api('/api/stats' + (stDays ? '?days=' + stDays : '')); if (j && !j.error) { SV = j; paintStats(); } }
+  else if (a === 'seas') seasSet(b.dataset.s);
+  else if (a === 'stdays') { stDays = Number(b.dataset.d) || 0; stS = ''; const q = ++stSeq, j = await api('/api/stats' + seasQ('days=' + stDays)); if (q === stSeq && j && !j.error) { SV = j; paintStats(); } }
   else if (a === 'adtab') { adTab = b.dataset.t; adTabsApply(); }
   else if (a === 'snowt') winterToggle();
   else if (a === 'sttab') { stTab = b.dataset.t; history.replaceState(null, '', '/stats' + (stTab === 'p' ? '' : '?t=' + stTab)); paintStats(); }
